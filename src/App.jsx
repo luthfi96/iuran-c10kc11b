@@ -66,7 +66,7 @@ const STORAGE_KEY_PENGELUARAN = 'gcc2_pengeluaran_kas_v1';
 const REKENING_BENDAHARA = {
   bank: 'BCA',
   noRek: '7120-8899-4411',
-  atasNama: 'Bendahara Gang C10/C11 GCC 2',
+  atasNama: 'FIKI NURRACHMAN',
   catatan: 'Harap cantumkan No. Rumah pada berita transfer',
 };
 
@@ -1764,6 +1764,7 @@ export default function App() {
                 <div className="text-xs bg-white/10 rounded-xl px-4 py-3">
                   <div className="font-semibold">Rekening Bendahara</div>
                   <div>{REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.noRek}</div>
+                  <div>{REKENING_BENDAHARA.atasNama} {REKENING_BENDAHARA.catatan}</div>
                 </div>
               </div>
 
