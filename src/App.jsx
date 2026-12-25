@@ -67,6 +67,7 @@ const REKENING_BENDAHARA = {
   bank: 'BCA',
   noRek: '7120-8899-4411',
   atasNama: 'FIKI NURRACHMAN',
+  namaBendahara: 'FIKI NURRACHMAN',
   catatan: 'Harap cantumkan No. Rumah pada berita transfer',
 };
 
@@ -785,7 +786,7 @@ export default function App() {
       showToast(`Nomor HP/WA ${warga.nama} belum diisi di data warga.`, 'error');
       return;
     }
-    const pesan = `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${warga.nama}* (${warga.gang} ${warga.noRumah}),\n\nMengingatkan tagihan Iuran Warga GCC 2 periode *${formatPeriodeLabel(tagihan.periode)}* sebesar *${formatRp(tagihan.total)}* (jatuh tempo tanggal 10).\n\nPembayaran dapat ditransfer ke:\n*${REKENING_BENDAHARA.bank} ${REKENING_BENDAHARA.noRek}*\na.n. ${REKENING_BENDAHARA.atasNama}\n\nTerima kasih atas kerja samanya. 🙏`;
+    const pesan = `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${warga.nama}* (${warga.gang} ${warga.noRumah}),\n\nMengingatkan tagihan Iuran Warga GCC 2 periode *${formatPeriodeLabel(tagihan.periode)}* sebesar *${formatRp(tagihan.total)}* (jatuh tempo tanggal 10).\n\nPembayaran dapat ditransfer ke:\n*${REKENING_BENDAHARA.bank} ${REKENING_BENDAHARA.noRek}*\na.n. ${REKENING_BENDAHARA.atasNama}\nKeterangan: ${REKENING_BENDAHARA.catatan}\n\nTerima kasih atas kerja samanya. 🙏`;
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(pesan)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
     setEmailLogs((prev) => [
@@ -1627,7 +1628,7 @@ export default function App() {
                           <div className="text-lg font-bold text-slate-900">
                             {REKENING_BENDAHARA.bank} • {REKENING_BENDAHARA.noRek}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className="text-xs text-slate-600 font-medium">
                             a.n. {REKENING_BENDAHARA.atasNama}
                           </div>
                         </div>
@@ -1639,8 +1640,8 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                    <p className="mt-3 text-[11px] text-slate-500">
-                      {REKENING_BENDAHARA.catatan}
+                    <p className="mt-3 text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
+                      <span className="font-semibold text-slate-700">Keterangan:</span> {REKENING_BENDAHARA.catatan}
                     </p>
                   </div>
 
@@ -1757,14 +1758,14 @@ export default function App() {
                   <div className="text-3xl font-bold mt-1">
                     {formatRp(kasGangStats.saldoAkhir)}
                   </div>
-                  <div className="text-xs text-emerald-100 mt-1">
-                    Pemasukan: +{formatRp(kasGangStats.pemasukan)} • Pengeluaran: -{formatRp(kasGangStats.pengeluaran)}
-                  </div>
                 </div>
-                <div className="text-xs bg-white/10 rounded-xl px-4 py-3">
+                <div className="text-xs bg-white/10 rounded-xl px-4 py-3 space-y-0.5">
                   <div className="font-semibold">Rekening Bendahara</div>
-                  <div>{REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.noRek}</div>
-                  <div>{REKENING_BENDAHARA.atasNama} {REKENING_BENDAHARA.catatan}</div>
+                  <div className="font-bold">{REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.noRek}</div>
+                  <div className="text-emerald-100">a.n. {REKENING_BENDAHARA.atasNama}</div>
+                  <div className="text-[11px] text-emerald-200 pt-0.5">
+                    Ket: {REKENING_BENDAHARA.catatan}
+                  </div>
                 </div>
               </div>
 
