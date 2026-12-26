@@ -1901,43 +1901,138 @@ export default function App() {
               </button>
             </div>
             <form onSubmit={handleUpdateWarga} className="space-y-3">
-              <input
-                required
-                value={editWargaForm.nama}
-                onChange={(e) => setEditWargaForm({ ...editWargaForm, nama: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm"
-                placeholder="Nama"
-              />
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Password Warga
+                  Nama Lengkap
+                </label>
+                <input
+                  required
+                  value={editWargaForm.nama || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, nama: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  placeholder="Nama"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Username
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={editWargaForm.username || ''}
+                    onChange={(e) => setEditWargaForm({ ...editWargaForm, username: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                    placeholder="Username"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Password Warga
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={editWargaForm.password || ''}
+                    onChange={(e) => setEditWargaForm({ ...editWargaForm, password: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono"
+                    placeholder="Password baru warga"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Gang
+                  </label>
+                  <select
+                    value={editWargaForm.gang || 'C10'}
+                    onChange={(e) => setEditWargaForm({ ...editWargaForm, gang: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <option value="C10">C10</option>
+                    <option value="C11">C11</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    No. Rumah
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={editWargaForm.noRumah || ''}
+                    onChange={(e) => setEditWargaForm({ ...editWargaForm, noRumah: e.target.value })}
+                    placeholder="Contoh: 5 atau 5 & 6"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  No. WhatsApp
                 </label>
                 <input
                   required
                   type="text"
-                  value={editWargaForm.password || ''}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, password: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono"
-                  placeholder="Password baru warga"
+                  value={editWargaForm.noWa || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, noWa: e.target.value })}
+                  placeholder="08xxxxxxxxxx"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Alamat Sesuai KTP
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={editWargaForm.alamatKtp || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatKtp: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Alamat Domisili Sekarang
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={editWargaForm.alamatDomisili || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatDomisili: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <select
-                  value={editWargaForm.statusRumah || 'Pemilik'}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, statusRumah: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm"
-                >
-                  <option value="Pemilik">Pemilik</option>
-                  <option value="Penyewa">Penyewa</option>
-                </select>
-                <select
-                  value={editWargaForm.hunian}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, hunian: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm"
-                >
-                  <option value="Diisi">Dihuni (Rp 80.000)</option>
-                  <option value="Kosong">Kosong (Rp 45.000)</option>
-                </select>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Status Rumah
+                  </label>
+                  <select
+                    value={editWargaForm.statusRumah || 'Pemilik'}
+                    onChange={(e) => setEditWargaForm({ ...editWargaForm, statusRumah: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <option value="Pemilik">Pemilik</option>
+                    <option value="Penyewa">Penyewa</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Kondisi Hunian
+                  </label>
+                  <select
+                    value={editWargaForm.hunian || 'Diisi'}
+                    onChange={(e) => setEditWargaForm({ ...editWargaForm, hunian: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <option value="Diisi">Dihuni (Rp 80.000)</option>
+                    <option value="Kosong">Kosong (Rp 45.000)</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
