@@ -86,113 +86,9 @@ const getTotalTarif = (rincian) =>
 
 const TOTAL_TARIF = getTotalTarif(TARIF_DEFAULT);
 
-const INITIAL_WARGA = [
-  {
-    id: 'w-1',
-    username: 'budi',
-    password: '123',
-    nama: 'Budi Santoso',
-    gang: 'C10',
-    noRumah: 'No. 01',
-    noHp: '081234567890',
-    statusRumah: 'Pemilik',
-    hunian: 'Diisi',
-    jabatan: 'Ketua Gang',
-  },
-  {
-    id: 'w-2',
-    username: 'siti',
-    password: '123',
-    nama: 'Siti Aminah',
-    gang: 'C10',
-    noRumah: 'No. 02',
-    noHp: '081298765432',
-    statusRumah: 'Pemilik',
-    hunian: 'Diisi',
-    jabatan: 'Pengurus RT',
-  },
-  {
-    id: 'w-3',
-    username: 'andi',
-    password: '123',
-    nama: 'Andi Wijaya',
-    gang: 'C11',
-    noRumah: 'No. 01',
-    noHp: '085611223344',
-    statusRumah: 'Penyewa',
-    hunian: 'Diisi',
-    jabatan: 'Warga',
-  },
-  {
-    id: 'w-4',
-    username: 'dedi',
-    password: '123',
-    nama: 'Dedi Kurniawan',
-    gang: 'C11',
-    noRumah: 'No. 02',
-    noHp: '087755667788',
-    statusRumah: 'Pemilik',
-    hunian: 'Kosong',
-    jabatan: 'Warga',
-  },
-];
-
-const INITIAL_TAGIHAN = [
-  {
-    id: 't-1',
-    wargaId: 'w-1',
-    houseKey: 'C10|No. 01',
-    periode: '2026-12',
-    rincian: { ...TARIF_DEFAULT },
-    total: TOTAL_TARIF,
-    statusPembayaran: 'Lunas',
-    paidAt: '2026-12-05T08:30:00Z',
-    metode: 'Transfer BCA',
-  },
-  {
-    id: 't-2',
-    wargaId: 'w-2',
-    houseKey: 'C10|No. 02',
-    periode: '2026-12',
-    rincian: { ...TARIF_DEFAULT },
-    total: TOTAL_TARIF,
-    statusPembayaran: 'Menunggu Verifikasi',
-    paidAt: '2026-12-10T14:20:00Z',
-    metode: 'Transfer BCA',
-  },
-  {
-    id: 't-3',
-    wargaId: 'w-3',
-    houseKey: 'C11|No. 01',
-    periode: '2026-12',
-    rincian: { ...TARIF_DEFAULT },
-    total: TOTAL_TARIF,
-    statusPembayaran: 'Belum Lunas',
-    paidAt: null,
-    metode: '',
-  },
-  {
-    id: 't-4',
-    wargaId: 'w-4',
-    houseKey: 'C11|No. 02',
-    periode: '2026-12',
-    rincian: { ...TARIF_KOSONG },
-    total: getTotalTarif(TARIF_KOSONG),
-    statusPembayaran: 'Belum Lunas',
-    paidAt: null,
-    metode: '',
-  },
-];
-
-const INITIAL_PENGELUARAN = [
-  {
-    id: 'p-1',
-    tanggal: '2026-12-06',
-    keterangan: 'Pembelian lampu jalan Gang C10',
-    nominal: 45000,
-    periode: '2026-12',
-  },
-];
+const INITIAL_WARGA = [];
+const INITIAL_TAGIHAN = [];
+const INITIAL_PENGELUARAN = [];
 
 // ============================================================================
 // FUNGSI HELPER
@@ -246,9 +142,7 @@ export default function App() {
     const unsubWarga = onSnapshot(
       collection(db, 'warga'),
       (snap) => {
-        if (!snap.empty) {
-          setWargaList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
+        setWargaList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
       (err) => console.error('Firestore warga error:', err)
     );
@@ -256,23 +150,21 @@ export default function App() {
     const unsubTagihan = onSnapshot(
       collection(db, 'tagihan'),
       (snap) => {
-        if (!snap.empty) {
-          const docs = snap.docs.map((d) => {
-            const data = d.data();
-            // Auto-koreksi jika masih ada tagihan lama bernilai 100.000 di Firestore
-            if (Number(data.total) === 100000) {
-              const newRincian = { ...TARIF_DEFAULT };
-              const newTotal = getTotalTarif(newRincian);
-              updateDoc(doc(db, 'tagihan', d.id), {
-                rincian: newRincian,
-                total: newTotal,
-              }).catch(() => {});
-              return { id: d.id, ...data, rincian: newRincian, total: newTotal };
-            }
-            return { id: d.id, ...data };
-          });
-          setTagihanList(docs);
-        }
+        const docs = snap.docs.map((d) => {
+          const data = d.data();
+          // Auto-koreksi jika masih ada tagihan lama bernilai 100.000 di Firestore
+          if (Number(data.total) === 100000) {
+            const newRincian = { ...TARIF_DEFAULT };
+            const newTotal = getTotalTarif(newRincian);
+            updateDoc(doc(db, 'tagihan', d.id), {
+              rincian: newRincian,
+              total: newTotal,
+            }).catch(() => {});
+            return { id: d.id, ...data, rincian: newRincian, total: newTotal };
+          }
+          return { id: d.id, ...data };
+        });
+        setTagihanList(docs);
       },
       (err) => console.error('Firestore tagihan error:', err)
     );
@@ -280,9 +172,7 @@ export default function App() {
     const unsubPengeluaran = onSnapshot(
       collection(db, 'pengeluaran'),
       (snap) => {
-        if (!snap.empty) {
-          setPengeluaranList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
+        setPengeluaranList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
       (err) => console.error('Firestore pengeluaran error:', err)
     );
@@ -567,6 +457,32 @@ export default function App() {
 
     const pesan = `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${warga.nama}* (${warga.gang} ${warga.noRumah}),\n\nTerima kasih, pembayaran Iuran Warga GCC 2 periode *${formatPeriodeLabel(tagihan.periode)}* sebesar *${formatRp(tagihan.total)}* telah kami terima dan berstatus *LUNAS*. 🙏\n\nSemoga berkah dan sehat selalu.`;
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(pesan)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDeleteWaLog = async (logId) => {
+    setWaLogs((prev) => prev.filter((l) => l.id !== logId));
+    try {
+      await deleteDoc(doc(db, 'waLogs', logId));
+      showToast('Log reminder WhatsApp berhasil dihapus.');
+    } catch (err) {
+      console.error('Gagal menghapus log WA:', err);
+      showToast('Gagal menghapus log WA di server.', 'error');
+    }
+  };
+
+  const handleClearAllWaLogs = async () => {
+    if (waLogs.length === 0) return;
+    const toDelete = [...waLogs];
+    setWaLogs([]);
+    try {
+      for (const l of toDelete) {
+        await deleteDoc(doc(db, 'waLogs', l.id));
+      }
+      showToast('Semua log reminder WhatsApp berhasil dihapus.');
+    } catch (err) {
+      console.error('Gagal menghapus semua log WA:', err);
+      showToast('Gagal menghapus semua log WA di server.', 'error');
+    }
   };
 
   // ============================================================================
@@ -1859,18 +1775,28 @@ export default function App() {
           {/* ADMIN: LOG WHATSAPP */}
           {isAdmin && activeMenu === 'reminder' && (
             <div className="space-y-4">
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center">
-                  <MessageCircle className="w-5 h-5" />
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center">
+                    <MessageCircle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-emerald-900 text-sm">
+                      Panel Reminder & Log WhatsApp (Pengurus)
+                    </h3>
+                    <p className="text-xs text-emerald-800">
+                      Riwayat pengiriman pengingat tagihan & ucapan terima kasih lunas via WhatsApp (khusus warga terdaftar).
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-emerald-900 text-sm">
-                    Panel Reminder & Log WhatsApp (Pengurus)
-                  </h3>
-                  <p className="text-xs text-emerald-800">
-                    Riwayat pengiriman pengingat tagihan & ucapan terima kasih lunas via WhatsApp.
-                  </p>
-                </div>
+                {waLogs.length > 0 && (
+                  <button
+                    onClick={handleClearAllWaLogs}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Hapus Semua Log
+                  </button>
+                )}
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
@@ -1882,22 +1808,34 @@ export default function App() {
                         <th className="py-3 px-4 font-semibold">No. WA</th>
                         <th className="py-3 px-4 font-semibold">Nominal</th>
                         <th className="py-3 px-4 font-semibold">Keterangan</th>
+                        <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {waLogs.map((l) => (
-                        <tr key={l.id}>
-                          <td className="py-2.5 px-4 font-medium text-slate-800">{l.nama}</td>
-                          <td className="py-2.5 px-4 text-slate-600">{l.noRumah}</td>
-                          <td className="py-2.5 px-4 text-slate-600">{l.noHp}</td>
-                          <td className="py-2.5 px-4 font-semibold">{formatRp(l.total)}</td>
-                          <td className="py-2.5 px-4 text-emerald-700 font-medium">{l.status}</td>
-                        </tr>
-                      ))}
-                      {waLogs.length === 0 && (
+                      {waLogs
+                        .filter((l) => wargaList.some((w) => w.id === l.wargaId))
+                        .map((l) => (
+                          <tr key={l.id}>
+                            <td className="py-2.5 px-4 font-medium text-slate-800">{l.nama}</td>
+                            <td className="py-2.5 px-4 text-slate-600">{l.noRumah}</td>
+                            <td className="py-2.5 px-4 text-slate-600">{l.noHp}</td>
+                            <td className="py-2.5 px-4 font-semibold">{formatRp(l.total)}</td>
+                            <td className="py-2.5 px-4 text-emerald-700 font-medium">{l.status}</td>
+                            <td className="py-2.5 px-4 text-right">
+                              <button
+                                onClick={() => handleDeleteWaLog(l.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold"
+                                title="Hapus Log Reminder"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Hapus
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      {waLogs.filter((l) => wargaList.some((w) => w.id === l.wargaId)).length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-10 text-center text-slate-500">
-                            Belum ada log pengiriman WhatsApp.
+                          <td colSpan={6} className="py-10 text-center text-slate-500">
+                            Belum ada log pengiriman WhatsApp untuk warga terdaftar.
                           </td>
                         </tr>
                       )}
