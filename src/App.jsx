@@ -58,19 +58,32 @@ const REKENING_BENDAHARA = {
 };
 
 const TARIF_DEFAULT = {
+  keamanan: 40000,
   sampah: 25000,
-  keamanan: 35000,
-  kasRT: 15000,
-  rukem: 10000,
-  kasGang: 15000,
+  kasRT: 5000,
+  kasGang: 5000,
+  rukem: 5000,
 };
 
-const TOTAL_TARIF =
-  TARIF_DEFAULT.sampah +
-  TARIF_DEFAULT.keamanan +
-  TARIF_DEFAULT.kasRT +
-  TARIF_DEFAULT.rukem +
-  TARIF_DEFAULT.kasGang;
+const TARIF_KOSONG = {
+  keamanan: 40000,
+  sampah: 0,
+  kasRT: 0,
+  kasGang: 5000,
+  rukem: 0,
+};
+
+const getTarifByHunian = (hunian) =>
+  hunian === 'Kosong' ? { ...TARIF_KOSONG } : { ...TARIF_DEFAULT };
+
+const getTotalTarif = (rincian) =>
+  Number(rincian.keamanan || 0) +
+  Number(rincian.sampah || 0) +
+  Number(rincian.kasRT || 0) +
+  Number(rincian.kasGang || 0) +
+  Number(rincian.rukem || 0);
+
+const TOTAL_TARIF = getTotalTarif(TARIF_DEFAULT);
 
 const INITIAL_WARGA = [
   {
@@ -162,8 +175,8 @@ const INITIAL_TAGIHAN = [
     wargaId: 'w-4',
     houseKey: 'C11|No. 02',
     periode: '2026-12',
-    rincian: { ...TARIF_DEFAULT },
-    total: TOTAL_TARIF,
+    rincian: { ...TARIF_KOSONG },
+    total: getTotalTarif(TARIF_KOSONG),
     statusPembayaran: 'Belum Lunas',
     paidAt: null,
     metode: '',
@@ -291,6 +304,7 @@ export default function App() {
   const [kuitansiModal, setKuitansiModal] = useState(null);
   const [pengeluaranModal, setPengeluaranModal] = useState(false);
   const [deleteConfirmModal, setDeleteConfirmModal] = useState(null);
+  const [previewBuktiModal, setPreviewBuktiModal] = useState(null);
 
   // State Form Daftar Warga
   const [regForm, setRegForm] = useState({
@@ -307,6 +321,8 @@ export default function App() {
 
   // State Form Pembayaran & Pengeluaran
   const [payMetode, setPayMetode] = useState('Transfer BCA');
+  const [payBuktiUrl, setPayBuktiUrl] = useState('');
+  const [payBuktiName, setPayBuktiName] = useState('');
   const [newPengeluaran, setNewPengeluaran] = useState({
     tanggal: '2026-12-26',
     keterangan: '',
@@ -565,13 +581,14 @@ export default function App() {
 
     // Anti Data Double: hanya buat tagihan jika rumah ini belum punya tagihan di periode aktif
     if (!sudahAdaTagihan) {
+      const rincianTarif = getTarifByHunian(newWarga.hunian);
       const newTagihan = {
         id: `t-${Date.now()}`,
         wargaId: newWarga.id,
         houseKey,
         periode: selectedPeriode,
-        rincian: { ...TARIF_DEFAULT },
-        total: TOTAL_TARIF,
+        rincian: rincianTarif,
+        total: getTotalTarif(rincianTarif),
         statusPembayaran: 'Belum Lunas',
         paidAt: null,
         metode: '',
@@ -681,6 +698,7 @@ export default function App() {
       statusPembayaran: statusBaru,
       paidAt: new Date().toISOString(),
       metode: payMetode,
+      ...(payBuktiUrl ? { buktiTransfer: payBuktiUrl, buktiTransferName: payBuktiName } : {}),
     };
 
     setTagihanList((prev) =>
@@ -691,6 +709,7 @@ export default function App() {
         statusPembayaran: statusBaru,
         paidAt: updatedRecord.paidAt,
         metode: payMetode,
+        ...(payBuktiUrl ? { buktiTransfer: payBuktiUrl, buktiTransferName: payBuktiName } : {}),
       });
     } catch (err) {
       console.error('Gagal update pembayaran:', err);
@@ -701,9 +720,59 @@ export default function App() {
       if (warga) handleSendWhatsAppThanks(warga, updatedRecord);
       showToast('Pembayaran dicatat Lunas & WhatsApp Terima Kasih dibuka!');
     } else {
-      showToast('Konfirmasi pembayaran terkirim! Menunggu verifikasi Pengurus.');
+      showToast('Konfirmasi & bukti pembayaran terkirim! Menunggu verifikasi Pengurus.');
     }
+    setPayBuktiUrl('');
+    setPayBuktiName('');
     setBayarModal(null);
+  };
+
+  // Upload & kompres file gambar menjadi Data URL (agar muat di Firestore)
+  const handleUploadDokumenWarga = (field, e) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentUser?.data) return;
+    if (file.size > 700 * 1024) {
+      showToast('Ukuran file maksimal 700 KB agar bisa tersimpan dengan baik.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = reader.result;
+      const wargaId = currentUser.data.id;
+      const updateObj = { [field]: dataUrl, [`${field}Name`]: file.name };
+
+      setWargaList((prev) =>
+        prev.map((w) => (w.id === wargaId ? { ...w, ...updateObj } : w))
+      );
+      setCurrentUser((prev) => ({
+        ...prev,
+        data: { ...prev.data, ...updateObj },
+      }));
+
+      try {
+        await updateDoc(doc(db, 'warga', wargaId), updateObj);
+        showToast(`${field === 'kkUrl' ? 'Kartu Keluarga (KK)' : 'KTP'} berhasil diupload!`);
+      } catch (err) {
+        console.error('Gagal upload dokumen warga:', err);
+        showToast('Gagal menyimpan dokumen ke server.', 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleBuktiFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 700 * 1024) {
+      showToast('Ukuran bukti transfer maksimal 700 KB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPayBuktiUrl(reader.result);
+      setPayBuktiName(file.name);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleAddPengeluaran = async (e) => {
@@ -1220,6 +1289,14 @@ export default function App() {
                             </td>
                             <td className="py-3 px-4 text-right">
                               <div className="inline-flex items-center gap-1.5">
+                                {t.buktiTransfer && (
+                                  <button
+                                    onClick={() => setPreviewBuktiModal({ url: t.buktiTransfer, title: `Bukti Transfer - ${warga.nama} (${formatPeriodeLabel(t.periode)})` })}
+                                    className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold"
+                                  >
+                                    Bukti
+                                  </button>
+                                )}
                                 {t.statusPembayaran === 'Menunggu Verifikasi' && (
                                   <button
                                     onClick={() => handleVerifikasiLunas(t)}
@@ -1472,6 +1549,58 @@ export default function App() {
           {/* WARGA: TAGIHAN RUMAH SAYA */}
           {!isAdmin && activeMenu === 'dashboard' && (
             <div className="space-y-4">
+              {/* Upload Dokumen KK & KTP Warga */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Dokumen Kependudukan (KK & KTP)</h3>
+                  <p className="text-xs text-slate-500">
+                    Mohon lengkapi upload KK dan KTP agar dapat diverifikasi oleh pengurus. (Maks. 700 KB/file)
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-700">Kartu Keluarga (KK)</span>
+                      {currentUser.data.kkUrl ? (
+                        <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                          Sudah Upload
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full">
+                          Belum Upload
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleUploadDokumenWarga('kkUrl', e)}
+                      className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold hover:file:bg-emerald-100"
+                    />
+                  </div>
+                  <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-700">KTP Kepala Keluarga / Penghuni</span>
+                      {currentUser.data.ktpUrl ? (
+                        <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                          Sudah Upload
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full">
+                          Belum Upload
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleUploadDokumenWarga('ktpUrl', e)}
+                      className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold hover:file:bg-emerald-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Kartu Rekening Bendahara */}
               <div className="bg-emerald-600 text-white rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -1757,6 +1886,35 @@ export default function App() {
               <div className="flex justify-between"><span className="text-slate-500">Hunian</span><span className="font-semibold">{detailWargaModal.hunian}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">No. WA</span><span className="font-semibold">{detailWargaModal.noHp || '-'}</span></div>
               {isAdmin && (
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <p className="font-semibold text-slate-700">Dokumen KK & KTP</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {detailWargaModal.kkUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewBuktiModal({ url: detailWargaModal.kkUrl, title: `Kartu Keluarga (KK) - ${detailWargaModal.nama}` })}
+                        className="py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100"
+                      >
+                        Lihat KK
+                      </button>
+                    ) : (
+                      <span className="py-2 text-center rounded-xl bg-slate-50 text-slate-400">KK belum diupload</span>
+                    )}
+                    {detailWargaModal.ktpUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewBuktiModal({ url: detailWargaModal.ktpUrl, title: `KTP - ${detailWargaModal.nama}` })}
+                        className="py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100"
+                      >
+                        Lihat KTP
+                      </button>
+                    ) : (
+                      <span className="py-2 text-center rounded-xl bg-slate-50 text-slate-400">KTP belum diupload</span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {isAdmin && (
                 <div className="pt-3 border-t border-slate-100">
                   <label className="block font-semibold text-slate-700 mb-1.5">Atur Jabatan / Keterangan</label>
                   <select
@@ -1809,6 +1967,23 @@ export default function App() {
                   <option value="Tunai">Tunai</option>
                 </select>
               </div>
+              {!isAdmin && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Upload Bukti Transfer (Maks. 700 KB)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    required
+                    onChange={handleBuktiFileChange}
+                    className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold hover:file:bg-emerald-100"
+                  />
+                  {payBuktiName && (
+                    <p className="text-[11px] text-emerald-700 mt-1">File dipilih: {payBuktiName}</p>
+                  )}
+                </div>
+              )}
               <button
                 type="submit"
                 className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
@@ -1816,6 +1991,27 @@ export default function App() {
                 {isAdmin ? 'Simpan Lunas & Kirim Terima Kasih WA' : 'Kirim Konfirmasi Pembayaran'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PREVIEW DOKUMEN / BUKTI TRANSFER */}
+      {previewBuktiModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">{previewBuktiModal.title}</h3>
+              <button onClick={() => setPreviewBuktiModal(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 flex items-center justify-center bg-slate-50">
+              <img
+                src={previewBuktiModal.url}
+                alt={previewBuktiModal.title}
+                className="max-h-[70vh] w-auto rounded-xl border border-slate-200 object-contain"
+              />
+            </div>
           </div>
         </div>
       )}
