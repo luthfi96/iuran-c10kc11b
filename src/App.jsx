@@ -1,119 +1,103 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getFirestore,
   collection,
-  onSnapshot,
   addDoc,
   updateDoc,
   deleteDoc,
-  doc
+  setDoc,
+  doc,
+  onSnapshot
 } from 'firebase/firestore';
 import {
   Users,
   Wallet,
   FileSpreadsheet,
-  MessageCircle,
   LogOut,
   Plus,
   Trash2,
   Edit3,
-  CheckCircle2,
   Eye,
+  Copy,
+  Check,
+  MessageCircle,
   Upload,
   X,
-  Building2,
   ShieldCheck,
+  Home,
   Receipt
 } from 'lucide-react';
 
-// Firebase Configuration (Inline agar single-file & langsung jalan)
+// Inisialisasi Firebase (inline agar single-file & bebas error resolve)
 const firebaseConfig = {
-  apiKey: "AIzaSyDKldrmkqoyarQ60HwwwwmFNfNcIbKiNN8",
-  authDomain: "iuranc10kc11b.firebaseapp.com",
-  projectId: "iuranc10kc11b",
-  storageBucket: "iuranc10kc11b.firebasestorage.app",
-  messagingSenderId: "132687478249",
-  appId: "1:132687478249:web:084261392d0ecc3696df78",
-  measurementId: "G-6TJD3E54MW"
+  apiKey: 'AIzaSyDKldrmkqoyarQ60HwwwwmFNfNcIbKiNN8',
+  authDomain: 'iuranc10kc11b.firebaseapp.com',
+  projectId: 'iuranc10kc11b',
+  storageBucket: 'iuranc10kc11b.firebasestorage.app',
+  messagingSenderId: '132687478249',
+  appId: '1:132687478249:web:084261392d0ecc3696df78',
+  measurementId: 'G-6TJD3E54MW'
 };
 
 const firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
 
-// Konstanta Aplikasi
-const REKENING_BENDAHARA = {
+const REKENING_INFO = {
   bank: 'BCA',
   nomor: '7035432124',
-  atasNama: 'FIKI NURRACHMAN',
-  keterangan: 'Iuran Bulanan Gang C10 & C11 GCC 2'
+  atasNama: 'FIKI NURRACHMAN'
 };
 
-const JABATAN_OPTIONS = ['Warga', 'Ketua Gang', 'Bendahara Gang', 'Pengurus RT'];
-
-const TARIF_DIISI = {
-  keamanan: 40000,
-  sampah: 25000,
-  kasRt: 5000,
-  kasGang: 5000,
-  rukem: 5000,
-  total: 80000
+const getTarifByHunian = (hunian) => {
+  if (hunian === 'Kosong') {
+    return { keamanan: 40000, sampah: 0, kasRt: 0, kasGang: 5000, rukem: 0, total: 45000 };
+  }
+  return { keamanan: 40000, sampah: 25000, kasRt: 5000, kasGang: 5000, rukem: 5000, total: 80000 };
 };
 
-const TARIF_KOSONG = {
-  keamanan: 40000,
-  sampah: 0,
-  kasRt: 0,
-  kasGang: 5000,
-  rukem: 0,
-  total: 45000
+const formatRp = (num) => 'Rp ' + (Number(num) || 0).toLocaleString('id-ID');
+
+const normalizeWa = (wa = '') => {
+  const clean = String(wa).replace(/\D/g, '');
+  if (!clean) return '';
+  if (clean.startsWith('0')) return '62' + clean.slice(1);
+  if (clean.startsWith('62')) return clean;
+  return '62' + clean;
 };
 
 const getJabatanBadgeClass = (jabatan) => {
   switch (jabatan) {
     case 'Ketua Gang':
-      return 'bg-indigo-100 text-indigo-700 border-indigo-200';
+      return 'bg-purple-100 text-purple-700';
     case 'Bendahara Gang':
-      return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+      return 'bg-blue-100 text-blue-700';
     case 'Pengurus RT':
-      return 'bg-amber-100 text-amber-700 border-amber-200';
+      return 'bg-amber-100 text-amber-700';
     default:
-      return 'bg-slate-100 text-slate-600 border-slate-200';
+      return 'bg-slate-100 text-slate-600';
   }
 };
 
-const formatRupiah = (num) =>
-  new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    minimumFractionDigits: 0
-  }).format(num || 0);
-
-const getTarifByHunian = (hunian) => (hunian === 'Kosong' ? TARIF_KOSONG : TARIF_DIISI);
-
-const formatWaNumber = (phone = '') => {
-  const cleaned = phone.replace(/\D/g, '');
-  if (cleaned.startsWith('0')) return '62' + cleaned.slice(1);
-  if (cleaned.startsWith('62')) return cleaned;
-  return '62' + cleaned;
-};
-
 export default function App() {
-  // Auth & Navigation
-  const [currentUser, setCurrentUser] = useState(null);
+  const [user, setUser] = useState(null);
   const [activeMenu, setActiveMenu] = useState('dashboard');
-  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
-  const [loginError, setLoginError] = useState('');
-  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [selectedPeriode, setSelectedPeriode] = useState('Desember 2026');
 
-  // Data Real-time Firestore
+  // Data Firestore
   const [wargaList, setWargaList] = useState([]);
   const [tagihanList, setTagihanList] = useState([]);
   const [pengeluaranList, setPengeluaranList] = useState([]);
   const [waLogs, setWaLogs] = useState([]);
-  const [selectedPeriode, setSelectedPeriode] = useState('Desember 2026');
+  const [saldoAwalKasGang, setSaldoAwalKasGang] = useState(0);
 
-  // Form States
+  // Auth states
+  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+  const [loginError, setLoginError] = useState('');
+
+  // Modal states
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [registerError, setRegisterError] = useState('');
   const [registerForm, setRegisterForm] = useState({
     nama: '',
     username: '',
@@ -121,17 +105,15 @@ export default function App() {
     gang: 'C10',
     noRumah: '',
     noWa: '',
+    alamatKtp: '',
+    alamatDomisili: '',
     statusRumah: 'Pemilik',
     hunian: 'Diisi',
     jabatan: 'Warga'
   });
 
+  const [detailWarga, setDetailWarga] = useState(null);
   const [editWargaForm, setEditWargaForm] = useState(null);
-  const [detailWargaModal, setDetailWargaModal] = useState(null);
-  const [previewImageModal, setPreviewImageModal] = useState(null);
-
-  const [bayarModal, setBayarModal] = useState(null);
-  const [buktiBayarData, setBuktiBayarData] = useState('');
 
   const [showTagihanModal, setShowTagihanModal] = useState(false);
   const [tagihanForm, setTagihanForm] = useState({
@@ -139,6 +121,9 @@ export default function App() {
     periode: 'Desember 2026',
     status: 'Belum Lunas'
   });
+
+  const [bayarTagihan, setBayarTagihan] = useState(null);
+  const [buktiBayar, setBuktiBayar] = useState('');
 
   const [showPengeluaranModal, setShowPengeluaranModal] = useState(false);
   const [editPengeluaranId, setEditPengeluaranId] = useState(null);
@@ -149,9 +134,15 @@ export default function App() {
     bukti: ''
   });
 
-  const isAdmin = currentUser?.role === 'admin';
+  const [previewImage, setPreviewImage] = useState('');
+  const [copiedRek, setCopiedRek] = useState(false);
 
-  // Firestore Real-time Listeners
+  const [showSaldoAwalModal, setShowSaldoAwalModal] = useState(false);
+  const [saldoAwalInput, setSaldoAwalInput] = useState('');
+
+  const isAdmin = user?.role === 'superadmin';
+
+  // Sinkronisasi Real-time Firestore
   useEffect(() => {
     const unsubWarga = onSnapshot(collection(db, 'warga'), (snap) => {
       setWargaList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -162,56 +153,85 @@ export default function App() {
     const unsubPengeluaran = onSnapshot(collection(db, 'pengeluaran'), (snap) => {
       setPengeluaranList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
-    const unsubWa = onSnapshot(collection(db, 'waLogs'), (snap) => {
+    const unsubLogs = onSnapshot(collection(db, 'waLogs'), (snap) => {
       setWaLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    const unsubSaldoAwal = onSnapshot(doc(db, 'pengaturan', 'kasGang'), (snap) => {
+      if (snap.exists()) {
+        setSaldoAwalKasGang(Number(snap.data().saldoAwal) || 0);
+      }
     });
     return () => {
       unsubWarga();
       unsubTagihan();
       unsubPengeluaran();
-      unsubWa();
+      unsubLogs();
+      unsubSaldoAwal();
     };
   }, []);
 
-  // File to Base64 Helper (maks ~600KB agar aman di Firestore)
-  const handleFileToBase64 = (e, callback) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => callback(reader.result);
-    reader.readAsDataURL(file);
-  };
-
-  // Login Satu Pintu
+  // Login Handler (Satu pintu, hint superadmin disembunyikan)
   const handleLogin = (e) => {
     e.preventDefault();
-    setLoginError('');
     const uname = loginForm.username.trim().toLowerCase();
-    const pwd = loginForm.password.trim();
+    const pwd = loginForm.password;
 
-    if ((uname === 'superadmin' || uname === 'admin') && pwd === '1234') {
-      setCurrentUser({ id: 'admin', nama: 'Super Admin Pengurus', role: 'admin', jabatan: 'Pengurus RT' });
+    const PENGURUS_ACCOUNTS = {
+      superadmin: { nama: 'Super Admin', jabatan: 'Super Admin' },
+      admin: { nama: 'Admin', jabatan: 'Super Admin' },
+      ketuagang: { nama: 'Ketua Gang', jabatan: 'Ketua Gang' },
+      bendaharagang: { nama: 'Bendahara Gang', jabatan: 'Bendahara Gang' },
+      pengurusrt: { nama: 'Pengurus RT', jabatan: 'Pengurus RT' }
+    };
+
+    if (PENGURUS_ACCOUNTS[uname] && pwd === '1234') {
+      setUser({
+        role: 'superadmin',
+        nama: PENGURUS_ACCOUNTS[uname].nama,
+        jabatan: PENGURUS_ACCOUNTS[uname].jabatan,
+        username: uname
+      });
       setActiveMenu('dashboard');
+      setLoginError('');
       return;
     }
 
     const found = wargaList.find(
-      (w) => w.username?.toLowerCase() === uname && w.password === pwd
+      (w) => w.username?.toLowerCase() === uname && String(w.password) === String(pwd)
     );
     if (found) {
-      setCurrentUser({ ...found, role: 'warga' });
+      setUser({ role: 'warga', ...found });
       setActiveMenu('dashboard');
-    } else {
-      setLoginError('Username atau password tidak sesuai.');
+      setLoginError('');
+      return;
     }
+
+    setLoginError('Username atau password tidak sesuai.');
   };
 
-  // Register Warga Baru + Anti Data Double Rumah
+  const handleLogout = () => {
+    setUser(null);
+    setLoginForm({ username: '', password: '' });
+    setLoginError('');
+  };
+
+  // Register Warga Baru + Anti Data Double Rumah + Cek Username Unik
   const handleRegisterWarga = async (e) => {
     e.preventDefault();
     try {
+      const unameCheck = registerForm.username.trim().toLowerCase();
+      const RESERVED_USERNAMES = ['superadmin', 'admin', 'ketuagang', 'bendaharagang', 'pengurusrt'];
+      if (
+        RESERVED_USERNAMES.includes(unameCheck) ||
+        wargaList.some((w) => w.username?.toLowerCase() === unameCheck)
+      ) {
+        setRegisterError('Username sudah digunakan. Silakan pilih username lain.');
+        return;
+      }
+
       const docRef = await addDoc(collection(db, 'warga'), {
         ...registerForm,
+        username: unameCheck,
         jabatan: isAdmin ? registerForm.jabatan : 'Warga',
         fotoKk: '',
         fotoKtp: '',
@@ -240,6 +260,8 @@ export default function App() {
       }
 
       setShowRegisterModal(false);
+      setLoginError('');
+      setRegisterError('');
       setRegisterForm({
         nama: '',
         username: '',
@@ -247,6 +269,8 @@ export default function App() {
         gang: 'C10',
         noRumah: '',
         noWa: '',
+        alamatKtp: '',
+        alamatDomisili: '',
         statusRumah: 'Pemilik',
         hunian: 'Diisi',
         jabatan: 'Warga'
@@ -262,12 +286,14 @@ export default function App() {
     if (!editWargaForm) return;
     try {
       const { id, ...data } = editWargaForm;
+      const newHouseKey = `${data.gang}-${String(data.noRumah || '').trim().toUpperCase()}`;
       await updateDoc(doc(db, 'warga', id), data);
 
       const tarif = getTarifByHunian(data.hunian);
       const relatedTagihan = tagihanList.filter((t) => t.wargaId === id);
       for (const t of relatedTagihan) {
         await updateDoc(doc(db, 'tagihan', t.id), {
+          houseKey: newHouseKey,
           namaWarga: data.nama,
           gang: data.gang,
           noRumah: data.noRumah,
@@ -281,12 +307,11 @@ export default function App() {
     }
   };
 
-  // Hapus Warga & Tagihan terkait
-  const handleDeleteWarga = async (wargaId) => {
+  const handleDeleteWarga = async (warga) => {
     try {
-      await deleteDoc(doc(db, 'warga', wargaId));
-      const relatedTagihan = tagihanList.filter((t) => t.wargaId === wargaId);
-      for (const t of relatedTagihan) {
+      await deleteDoc(doc(db, 'warga', warga.id));
+      const related = tagihanList.filter((t) => t.wargaId === warga.id);
+      for (const t of related) {
         await deleteDoc(doc(db, 'tagihan', t.id));
       }
     } catch (err) {
@@ -294,126 +319,178 @@ export default function App() {
     }
   };
 
-  // Upload KK / KTP oleh Warga
-  const handleUploadDokumen = async (field, base64) => {
-    if (!currentUser || isAdmin) return;
-    try {
-      await updateDoc(doc(db, 'warga', currentUser.id), { [field]: base64 });
-      setCurrentUser((prev) => ({ ...prev, [field]: base64 }));
-    } catch (err) {
-      console.error('Error upload dokumen:', err);
-    }
-  };
-
-  // Submit Bukti Transfer oleh Warga
-  const handleSubmitBayar = async (e) => {
-    e.preventDefault();
-    if (!bayarModal || !buktiBayarData) return;
-    try {
-      await updateDoc(doc(db, 'tagihan', bayarModal.id), {
-        status: 'Menunggu Verifikasi',
-        buktiTransfer: buktiBayarData
-      });
-      setBayarModal(null);
-      setBuktiBayarData('');
-    } catch (err) {
-      console.error('Error submit bayar:', err);
-    }
-  };
-
-  // WhatsApp Reminder
-  const handleSendWaReminder = async (tagihan) => {
-    const warga = wargaList.find((w) => w.id === tagihan.wargaId);
-    if (!warga) return;
-    const msg = `Assalamu'alaikum Bp/Ibu ${warga.nama} (${warga.gang} No. ${warga.noRumah}),\n\nMengingatkan iuran periode *${tagihan.periode}* sebesar *${formatRupiah(tagihan.total)}*.\nTransfer ke: *${REKENING_BENDAHARA.bank} ${REKENING_BENDAHARA.nomor}* a.n. *${REKENING_BENDAHARA.atasNama}* (${REKENING_BENDAHARA.keterangan}).\n\nTerima kasih.`;
-    window.open(`https://wa.me/${formatWaNumber(warga.noWa)}?text=${encodeURIComponent(msg)}`, '_blank');
-
-    await addDoc(collection(db, 'waLogs'), {
-      wargaId: warga.id,
-      nama: warga.nama,
-      noWa: warga.noWa,
-      tipe: 'Reminder Iuran',
-      periode: tagihan.periode,
-      waktu: new Date().toLocaleString('id-ID')
-    });
-  };
-
-  // Konfirmasi Lunas + WhatsApp Terima Kasih
-  const handleKonfirmasiLunas = async (tagihan) => {
-    await updateDoc(doc(db, 'tagihan', tagihan.id), { status: 'Lunas' });
-    const warga = wargaList.find((w) => w.id === tagihan.wargaId);
-    if (warga) {
-      const msg = `Assalamu'alaikum Bp/Ibu ${warga.nama},\n\nTerima kasih, pembayaran iuran periode *${tagihan.periode}* sebesar *${formatRupiah(tagihan.total)}* telah kami terima dan berstatus *LUNAS*.`;
-      window.open(`https://wa.me/${formatWaNumber(warga.noWa)}?text=${encodeURIComponent(msg)}`, '_blank');
-      await addDoc(collection(db, 'waLogs'), {
-        wargaId: warga.id,
-        nama: warga.nama,
-        noWa: warga.noWa,
-        tipe: 'Ucapan Terima Kasih',
-        periode: tagihan.periode,
-        waktu: new Date().toLocaleString('id-ID')
-      });
-    }
-  };
-
   // Tambah Tagihan Manual (Admin)
   const handleCreateTagihan = async (e) => {
     e.preventDefault();
-    const warga = wargaList.find((w) => w.id === tagihanForm.wargaId);
-    if (!warga) return;
-    const tarif = getTarifByHunian(warga.hunian);
-    await addDoc(collection(db, 'tagihan'), {
-      wargaId: warga.id,
-      houseKey: `${warga.gang}-${warga.noRumah.trim().toUpperCase()}`,
-      namaWarga: warga.nama,
-      gang: warga.gang,
-      noRumah: warga.noRumah,
-      hunian: warga.hunian,
-      periode: tagihanForm.periode,
-      ...tarif,
-      status: tagihanForm.status,
-      buktiTransfer: ''
+    try {
+      const warga = wargaList.find((w) => w.id === tagihanForm.wargaId);
+      if (!warga) return;
+      const houseKey = `${warga.gang}-${warga.noRumah.trim().toUpperCase()}`;
+      const alreadyExists = tagihanList.some(
+        (t) =>
+          (t.wargaId === warga.id || t.houseKey === houseKey) &&
+          t.periode === tagihanForm.periode
+      );
+      if (alreadyExists) {
+        setShowTagihanModal(false);
+        return;
+      }
+      const tarif = getTarifByHunian(warga.hunian);
+      await addDoc(collection(db, 'tagihan'), {
+        wargaId: warga.id,
+        houseKey,
+        namaWarga: warga.nama,
+        gang: warga.gang,
+        noRumah: warga.noRumah,
+        hunian: warga.hunian,
+        periode: tagihanForm.periode,
+        ...tarif,
+        status: tagihanForm.status,
+        buktiTransfer: ''
+      });
+      setShowTagihanModal(false);
+    } catch (err) {
+      console.error('Error buat tagihan:', err);
+    }
+  };
+
+  const handleUpdateStatusTagihan = async (tagihan, statusBaru) => {
+    try {
+      await updateDoc(doc(db, 'tagihan', tagihan.id), { status: statusBaru });
+      const warga = wargaList.find((w) => w.id === tagihan.wargaId);
+      if (statusBaru === 'Lunas' && warga?.noWa) {
+        const wa = normalizeWa(warga.noWa);
+        const msg = encodeURIComponent(
+          `Terima kasih Bpk/Ibu ${warga.nama} (${warga.gang} No.${warga.noRumah}). Pembayaran iuran periode ${tagihan.periode} sebesar ${formatRp(tagihan.total)} telah kami terima (LUNAS).`
+        );
+        window.open(`https://wa.me/${wa}?text=${msg}`, '_blank');
+      }
+    } catch (err) {
+      console.error('Error update status tagihan:', err);
+    }
+  };
+
+  const handleDeleteTagihan = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'tagihan', id));
+    } catch (err) {
+      console.error('Error hapus tagihan:', err);
+    }
+  };
+
+  // Upload File ke Base64
+  const readFileAsDataUrl = (file, callback) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => callback(reader.result);
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadDokumenWarga = async (field, file) => {
+    if (!user || isAdmin || !file) return;
+    readFileAsDataUrl(file, async (dataUrl) => {
+      try {
+        await updateDoc(doc(db, 'warga', user.id), { [field]: dataUrl });
+        setUser((prev) => ({ ...prev, [field]: dataUrl }));
+      } catch (err) {
+        console.error('Error upload dokumen:', err);
+      }
     });
-    setShowTagihanModal(false);
+  };
+
+  const handleSubmitBayar = async (e) => {
+    e.preventDefault();
+    if (!bayarTagihan || !buktiBayar) return;
+    try {
+      await updateDoc(doc(db, 'tagihan', bayarTagihan.id), {
+        status: 'Menunggu Verifikasi',
+        buktiTransfer: buktiBayar
+      });
+      setBayarTagihan(null);
+      setBuktiBayar('');
+    } catch (err) {
+      console.error('Error upload bukti bayar:', err);
+    }
+  };
+
+  // Kirim Reminder WA + Simpan Log
+  const handleSendReminderWa = async (tagihan) => {
+    const warga = wargaList.find((w) => w.id === tagihan.wargaId);
+    if (!warga || !warga.noWa) return;
+    const wa = normalizeWa(warga.noWa);
+    const msg = encodeURIComponent(
+      `Assalamu'alaikum / Halo Bpk/Ibu ${warga.nama} (${warga.gang} No.${warga.noRumah}). Mengingatkan iuran warga periode ${tagihan.periode} sebesar ${formatRp(tagihan.total)} (Status: Belum Lunas). Transfer ke ${REKENING_INFO.bank} ${REKENING_INFO.nomor} a.n. ${REKENING_INFO.atasNama}. Terima kasih.`
+    );
+    window.open(`https://wa.me/${wa}?text=${msg}`, '_blank');
+    try {
+      await addDoc(collection(db, 'waLogs'), {
+        wargaId: warga.id,
+        namaWarga: warga.nama,
+        noWa: warga.noWa,
+        periode: tagihan.periode,
+        waktu: new Date().toLocaleString('id-ID')
+      });
+    } catch (err) {
+      console.error('Error simpan log WA:', err);
+    }
+  };
+
+  const handleDeleteWaLog = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'waLogs', id));
+    } catch (err) {
+      console.error('Error hapus log WA:', err);
+    }
   };
 
   // Simpan / Edit Pengeluaran Kas Gang (Admin)
   const handleSavePengeluaran = async (e) => {
     e.preventDefault();
-    const payload = {
-      ...pengeluaranForm,
-      nominal: Number(pengeluaranForm.nominal) || 0
-    };
-    if (editPengeluaranId) {
-      await updateDoc(doc(db, 'pengeluaran', editPengeluaranId), payload);
-    } else {
-      await addDoc(collection(db, 'pengeluaran'), payload);
+    try {
+      const payload = {
+        ...pengeluaranForm,
+        nominal: Number(pengeluaranForm.nominal) || 0
+      };
+      if (editPengeluaranId) {
+        await updateDoc(doc(db, 'pengeluaran', editPengeluaranId), payload);
+      } else {
+        await addDoc(collection(db, 'pengeluaran'), payload);
+      }
+      setShowPengeluaranModal(false);
+      setEditPengeluaranId(null);
+      setPengeluaranForm({
+        tanggal: new Date().toISOString().split('T')[0],
+        keterangan: '',
+        nominal: '',
+        bukti: ''
+      });
+    } catch (err) {
+      console.error('Error simpan pengeluaran:', err);
     }
-    setShowPengeluaranModal(false);
-    setEditPengeluaranId(null);
-    setPengeluaranForm({
-      tanggal: new Date().toISOString().split('T')[0],
-      keterangan: '',
-      nominal: '',
-      bukti: ''
-    });
   };
 
-  // Kalkulasi Keuangan & Laporan RT
-  const tagihanPeriode = tagihanList.filter((t) => t.periode === selectedPeriode);
-  const tagihanLunas = tagihanPeriode.filter((t) => t.status === 'Lunas');
-  const totalPendapatan = tagihanLunas.reduce((s, t) => s + (t.total || 0), 0);
-  const totalKeamanan = tagihanLunas.reduce((s, t) => s + (t.keamanan || 0), 0);
-  const totalSampah = tagihanLunas.reduce((s, t) => s + (t.sampah || 0), 0);
-  const totalKasRt = tagihanLunas.reduce((s, t) => s + (t.kasRt || 0), 0);
-  const totalRukem = tagihanLunas.reduce((s, t) => s + (t.rukem || 0), 0);
-  const totalSetorRt = totalKeamanan + totalSampah + totalKasRt + totalRukem;
-  const totalMasukKasGang = tagihanLunas.reduce((s, t) => s + (t.kasGang || 0), 0);
-  const totalPengeluaran = pengeluaranList.reduce((s, p) => s + (p.nominal || 0), 0);
-  const saldoKasGang = totalMasukKasGang - totalPengeluaran;
+  const handleDeletePengeluaran = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'pengeluaran', id));
+    } catch (err) {
+      console.error('Error hapus pengeluaran:', err);
+    }
+  };
 
-  const jumlahDihuni = wargaList.filter((w) => w.hunian === 'Diisi').length;
-  const jumlahKosong = wargaList.filter((w) => w.hunian === 'Kosong').length;
+  // Simpan Saldo Awal Kas Gang (Admin)
+  const handleSaveSaldoAwal = async (e) => {
+    e.preventDefault();
+    try {
+      await setDoc(
+        doc(db, 'pengaturan', 'kasGang'),
+        { saldoAwal: Number(saldoAwalInput) || 0 },
+        { merge: true }
+      );
+      setShowSaldoAwalModal(false);
+    } catch (err) {
+      console.error('Error simpan saldo awal:', err);
+    }
+  };
 
   // Export Excel (.xlsx) menggunakan SheetJS CDN
   const handleExportExcel = async () => {
@@ -421,17 +498,18 @@ export default function App() {
       if (!window.XLSX) {
         await new Promise((resolve, reject) => {
           const script = document.createElement('script');
-          script.src = 'https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js';
+          script.src = 'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
           script.onload = resolve;
           script.onerror = reject;
           document.body.appendChild(script);
         });
       }
-      const rows = tagihanPeriode.map((t, i) => ({
-        No: i + 1,
+      const rows = tagihanPeriode.map((t, idx) => ({
+        No: idx + 1,
         Nama: t.namaWarga,
-        Alamat: `${t.gang} No. ${t.noRumah}`,
+        Rumah: `${t.gang} No.${t.noRumah}`,
         Hunian: t.hunian,
+        Periode: t.periode,
         Keamanan: t.keamanan,
         Sampah: t.sampah,
         'Kas RT': t.kasRt,
@@ -440,123 +518,169 @@ export default function App() {
         Total: t.total,
         Status: t.status
       }));
-      rows.push({});
-      rows.push({ Nama: 'TOTAL PENDAPATAN (LUNAS)', Total: totalPendapatan });
-      rows.push({ Nama: 'SETOR KEAMANAN KE RT', Total: totalKeamanan });
-      rows.push({ Nama: 'SETOR SAMPAH KE RT', Total: totalSampah });
-      rows.push({ Nama: 'SETOR KAS RT', Total: totalKasRt });
-      rows.push({ Nama: 'SETOR RUKEM KE RT', Total: totalRukem });
-      rows.push({ Nama: 'TOTAL TRANSFER KE BENDAHARA RT', Total: totalSetorRt });
-
       const ws = window.XLSX.utils.json_to_sheet(rows);
       const wb = window.XLSX.utils.book_new();
-      window.XLSX.utils.book_append_sheet(wb, ws, 'Laporan');
-      window.XLSX.writeFile(wb, `Laporan_Iuran_${selectedPeriode.replace(/\s+/g, '_')}.xlsx`);
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Laporan Iuran');
+      window.XLSX.writeFile(wb, `Laporan-Iuran-${selectedPeriode.replace(/\s+/g, '-')}.xlsx`);
     } catch (err) {
-      console.error('Gagal export Excel:', err);
+      console.error('Error export excel:', err);
     }
   };
 
+  const handleCopyRekening = () => {
+    navigator.clipboard?.writeText(REKENING_INFO.nomor);
+    setCopiedRek(true);
+    setTimeout(() => setCopiedRek(false), 1800);
+  };
+
+  // Statistik
+  const tagihanPeriode = useMemo(
+    () => tagihanList.filter((t) => t.periode === selectedPeriode),
+    [tagihanList, selectedPeriode]
+  );
+
+  const lunasPeriode = useMemo(
+    () => tagihanPeriode.filter((t) => t.status === 'Lunas'),
+    [tagihanPeriode]
+  );
+
+  const totalDihuni = wargaList.filter((w) => w.hunian !== 'Kosong').length;
+  const totalKosong = wargaList.filter((w) => w.hunian === 'Kosong').length;
+  const totalPendapatan = lunasPeriode.reduce((s, t) => s + (Number(t.total) || 0), 0);
+  const totalKeamanan = lunasPeriode.reduce((s, t) => s + (Number(t.keamanan) || 0), 0);
+  const totalSampah = lunasPeriode.reduce((s, t) => s + (Number(t.sampah) || 0), 0);
+  const totalKasRt = lunasPeriode.reduce((s, t) => s + (Number(t.kasRt) || 0), 0);
+  const totalRukem = lunasPeriode.reduce((s, t) => s + (Number(t.rukem) || 0), 0);
+  const totalKasGangMasuk = tagihanList
+    .filter((t) => t.status === 'Lunas')
+    .reduce((s, t) => s + (Number(t.kasGang) || 0), 0);
+  const totalPengeluaran = pengeluaranList.reduce((s, p) => s + (Number(p.nominal) || 0), 0);
+  const saldoKasGang = saldoAwalKasGang + totalKasGangMasuk - totalPengeluaran;
+
+  const wargaSaatIni = useMemo(
+    () => (user && !isAdmin ? wargaList.find((w) => w.id === user.id) || user : null),
+    [user, isAdmin, wargaList]
+  );
+
+  const tagihanWargaSaatIni = useMemo(
+    () =>
+      wargaSaatIni
+        ? tagihanList.filter(
+            (t) =>
+              t.wargaId === wargaSaatIni.id &&
+              !/^\d{4}-\d{2}$/.test(String(t.periode || '').trim()) &&
+              Boolean(t.status)
+          )
+        : [],
+    [tagihanList, wargaSaatIni]
+  );
+
   // Halaman Login
-  if (!currentUser) {
+  if (!user) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-slate-50 to-teal-50 flex items-center justify-center p-4">
-        <div className="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-100 p-8">
-          <div className="text-center mb-6">
-            <div className="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg shadow-emerald-200">
-              <Building2 className="w-8 h-8" />
+      <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-teal-50 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-emerald-100 p-8 space-y-6">
+          <div className="text-center space-y-2">
+            <div className="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md">
+              <Home className="w-7 h-7" />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800">Iuran Warga GCC 2</h1>
-            <p className="text-sm text-slate-500 mt-1">Blok C10 & C11 — Sistem Real-time</p>
+            <h1 className="text-2xl font-bold text-slate-800">Iuran Warga GCC 2 Blok C</h1>
+            <p className="text-sm text-slate-500">Gang C10 & C11 — Portal Transparansi Iuran</p>
           </div>
+
+          {loginError && (
+            <div className="bg-red-50 text-red-600 text-sm px-4 py-2.5 rounded-xl border border-red-100">
+              {loginError}
+            </div>
+          )}
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Username</label>
               <input
-                type="text"
                 required
+                type="text"
                 value={loginForm.username}
                 onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
-                placeholder="superadmin atau username warga"
-                className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                placeholder="Masukkan username warga"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Password</label>
               <input
-                type="password"
                 required
+                type="password"
                 value={loginForm.password}
                 onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
                 placeholder="Masukkan password"
-                className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
               />
             </div>
-            {loginError && (
-              <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{loginError}</p>
-            )}
             <button
               type="submit"
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl transition shadow-sm"
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl transition"
             >
               Masuk
             </button>
           </form>
 
-          <button
-            onClick={() => setShowRegisterModal(true)}
-            className="w-full mt-3 border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-semibold py-2.5 rounded-xl text-sm transition"
-          >
-            Daftar Akun Warga Baru
-          </button>
-
-          <div className="mt-6 p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600">
-            <p className="font-semibold text-slate-700">Rekening Bendahara</p>
-            <p className="mt-0.5 font-mono text-emerald-700 font-bold">
-              {REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.nomor}
-            </p>
-            <p>a.n. {REKENING_BENDAHARA.atasNama}</p>
-            <p className="text-slate-400 mt-0.5">{REKENING_BENDAHARA.keterangan}</p>
+          <div className="text-center pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginError('');
+                setRegisterError('');
+                setShowRegisterModal(true);
+              }}
+              className="text-sm font-semibold text-emerald-700 hover:underline"
+            >
+              Daftar Akun Warga Baru
+            </button>
           </div>
         </div>
 
-        {/* Modal Register Warga */}
+        {/* Modal Daftar Warga Baru (dari Halaman Login) */}
         {showRegisterModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white w-full max-w-md rounded-2xl p-6 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-bold text-slate-800">Daftar Warga Baru</h2>
+            <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-center">
+                <h2 className="font-bold text-lg text-slate-800">Daftar Akun Warga Baru</h2>
                 <button onClick={() => setShowRegisterModal(false)}>
                   <X className="w-5 h-5 text-slate-400" />
                 </button>
               </div>
+              {registerError && (
+                <div className="bg-red-50 text-red-600 text-xs px-3 py-2 rounded-lg border border-red-100">
+                  {registerError}
+                </div>
+              )}
               <form onSubmit={handleRegisterWarga} className="space-y-3">
                 <div>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
                     Nama Lengkap <span className="text-red-500">*</span>
                   </label>
                   <input
                     required
                     value={registerForm.nama}
                     onChange={(e) => setRegisterForm({ ...registerForm, nama: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Username <span className="text-red-500">*</span>
                     </label>
                     <input
                       required
                       value={registerForm.username}
                       onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Password <span className="text-red-500">*</span>
                     </label>
                     <input
@@ -564,77 +688,109 @@ export default function App() {
                       type="password"
                       value={registerForm.password}
                       onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">Gang</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Gang</label>
                     <select
                       value={registerForm.gang}
                       onChange={(e) => setRegisterForm({ ...registerForm, gang: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     >
                       <option value="C10">C10</option>
                       <option value="C11">C11</option>
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
                       No. Rumah <span className="text-red-500">*</span>
                     </label>
                     <input
                       required
                       value={registerForm.noRumah}
                       onChange={(e) => setRegisterForm({ ...registerForm, noRumah: e.target.value })}
-                      placeholder="Contoh: 12"
-                      className="w-full px-3 py-2 border rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
                     No. WhatsApp <span className="text-red-500">*</span>
                   </label>
                   <input
                     required
                     value={registerForm.noWa}
                     onChange={(e) => setRegisterForm({ ...registerForm, noWa: e.target.value })}
-                    placeholder="0812..."
-                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                    placeholder="08xxxxxxxxxx"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Alamat Sesuai KTP <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={registerForm.alamatKtp}
+                    onChange={(e) => setRegisterForm({ ...registerForm, alamatKtp: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Alamat Domisili Sekarang <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={registerForm.alamatDomisili}
+                    onChange={(e) => setRegisterForm({ ...registerForm, alamatDomisili: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">Status</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Status Rumah</label>
                     <select
                       value={registerForm.statusRumah}
                       onChange={(e) => setRegisterForm({ ...registerForm, statusRumah: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     >
                       <option value="Pemilik">Pemilik</option>
                       <option value="Penyewa">Penyewa</option>
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">Hunian</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Kondisi Hunian</label>
                     <select
                       value={registerForm.hunian}
                       onChange={(e) => setRegisterForm({ ...registerForm, hunian: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     >
                       <option value="Diisi">Dihuni (Rp 80.000)</option>
                       <option value="Kosong">Kosong (Rp 45.000)</option>
                     </select>
                   </div>
                 </div>
-                <button
-                  type="submit"
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-semibold text-sm mt-2"
-                >
-                  Simpan & Daftar
-                </button>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRegisterModal(false)}
+                    className="px-4 py-2 rounded-lg text-sm border border-slate-200"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg text-sm bg-emerald-600 text-white font-semibold"
+                  >
+                    Daftar
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -643,462 +799,731 @@ export default function App() {
     );
   }
 
-  // Filter Log WA hanya untuk warga yang terdaftar
-  const activeWaLogs = waLogs.filter((l) => wargaList.some((w) => w.id === l.wargaId));
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-slate-900 text-white flex flex-col">
-        <div className="p-5 border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-emerald-600 rounded-xl flex items-center justify-center">
-              <ShieldCheck className="w-6 h-6" />
+      <aside className="w-full md:w-64 bg-white border-r border-slate-200 p-4 flex flex-col justify-between">
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 px-2">
+            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+              <Home className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-bold text-sm">GCC 2 Blok C</h2>
-              <p className="text-xs text-slate-400">{isAdmin ? 'Super Admin' : currentUser.nama}</p>
+              <p className="font-bold text-slate-800 text-sm">GCC 2 Blok C</p>
+              <p className="text-xs text-slate-500">{isAdmin ? 'Panel Pengurus' : 'Portal Warga'}</p>
             </div>
           </div>
+
+          <nav className="space-y-1">
+            <button
+              onClick={() => setActiveMenu('dashboard')}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium ${
+                activeMenu === 'dashboard' ? 'bg-emerald-50 text-emerald-700' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" /> Dashboard
+            </button>
+            {isAdmin && (
+              <>
+                <button
+                  onClick={() => setActiveMenu('warga')}
+                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium ${
+                    activeMenu === 'warga' ? 'bg-emerald-50 text-emerald-700' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Users className="w-4 h-4" /> Data Warga
+                </button>
+                <button
+                  onClick={() => setActiveMenu('iuran')}
+                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium ${
+                    activeMenu === 'iuran' ? 'bg-emerald-50 text-emerald-700' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Receipt className="w-4 h-4" /> Monitoring Iuran
+                </button>
+                <button
+                  onClick={() => setActiveMenu('laporan')}
+                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium ${
+                    activeMenu === 'laporan' ? 'bg-emerald-50 text-emerald-700' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Laporan & Export Excel
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => setActiveMenu('kasgang')}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium ${
+                activeMenu === 'kasgang' ? 'bg-emerald-50 text-emerald-700' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Wallet className="w-4 h-4" /> Kas Gang & Pengeluaran
+            </button>
+          </nav>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 text-sm">
-          <button
-            onClick={() => setActiveMenu('dashboard')}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${activeMenu === 'dashboard' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
-          >
-            <Building2 className="w-4 h-4" /> Dashboard
-          </button>
-
-          {isAdmin && (
-            <>
-              <button
-                onClick={() => setActiveMenu('warga')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${activeMenu === 'warga' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
-              >
-                <Users className="w-4 h-4" /> Data Warga
-              </button>
-              <button
-                onClick={() => setActiveMenu('iuran')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${activeMenu === 'iuran' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
-              >
-                <Receipt className="w-4 h-4" /> Monitoring Iuran
-              </button>
-              <button
-                onClick={() => setActiveMenu('reminder')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${activeMenu === 'reminder' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
-              >
-                <MessageCircle className="w-4 h-4" /> Reminder WhatsApp
-              </button>
-              <button
-                onClick={() => setActiveMenu('laporan')}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${activeMenu === 'laporan' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
-              >
-                <FileSpreadsheet className="w-4 h-4" /> Laporan & Excel
-              </button>
-            </>
-          )}
-
-          <button
-            onClick={() => setActiveMenu('kasgang')}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition ${activeMenu === 'kasgang' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
-          >
-            <Wallet className="w-4 h-4" /> Kas Gang & Pengeluaran
-          </button>
-        </nav>
-
-        <div className="p-3 border-t border-slate-800">
-          <button
-            onClick={() => setCurrentUser(null)}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-red-400 hover:bg-slate-800 text-sm"
-          >
-            <LogOut className="w-4 h-4" /> Keluar
-          </button>
-        </div>
+        <button
+          onClick={handleLogout}
+          className="mt-6 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold text-red-600 bg-red-50 hover:bg-red-100"
+        >
+          <LogOut className="w-4 h-4" /> Keluar
+        </button>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 overflow-y-auto">
-        {/* Dashboard */}
-        {activeMenu === 'dashboard' && (
+      <main className="flex-1 p-4 md:p-8 space-y-6 overflow-x-hidden">
+        {/* Dashboard Admin */}
+        {isAdmin && activeMenu === 'dashboard' && (
           <div className="space-y-6">
-            <h1 className="text-2xl font-bold text-slate-800">
-              {isAdmin ? 'Dashboard Pengurus' : `Selamat Datang, ${currentUser.nama}`}
-            </h1>
-
+            <h1 className="text-2xl font-bold text-slate-800">Dashboard Pengurus</h1>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <p className="text-xs text-slate-500">Total Warga Terdaftar</p>
-                <p className="text-2xl font-bold text-slate-800 mt-1">{wargaList.length}</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Dihuni: <span className="font-semibold text-emerald-600">{jumlahDihuni}</span> · Kosong:{' '}
-                  <span className="font-semibold text-amber-600">{jumlahKosong}</span>
+                <p className="text-3xl font-bold text-slate-800 mt-1">{wargaList.length}</p>
+                <p className="text-xs text-emerald-600 mt-1">
+                  Dihuni: {totalDihuni} • Kosong: {totalKosong}
                 </p>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <p className="text-xs text-slate-500">Total Pendapatan ({selectedPeriode})</p>
+                <p className="text-3xl font-bold text-emerald-600 mt-1">{formatRp(totalPendapatan)}</p>
               </div>
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <p className="text-xs text-slate-500">Saldo Kas Gang</p>
-                <p className="text-2xl font-bold text-emerald-600 mt-1">{formatRupiah(saldoKasGang)}</p>
-              </div>
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                <p className="text-xs text-slate-500">Rekening Bendahara</p>
-                <p className="text-lg font-bold font-mono text-slate-800 mt-1">
-                  {REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.nomor}
-                </p>
-                <p className="text-xs text-slate-600">a.n. {REKENING_BENDAHARA.atasNama}</p>
-                <p className="text-xs text-slate-400">{REKENING_BENDAHARA.keterangan}</p>
+                <p className="text-3xl font-bold text-blue-600 mt-1">{formatRp(saldoKasGang)}</p>
               </div>
             </div>
 
-            {!isAdmin && (
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                <h2 className="font-bold text-slate-800">Upload Dokumen KK & KTP</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="p-4 border border-dashed rounded-xl">
-                    <p className="text-sm font-semibold mb-2">Kartu Keluarga (KK)</p>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) =>
-                        handleFileToBase64(e, (b64) => handleUploadDokumen('fotoKk', b64))
-                      }
-                      className="text-xs"
-                    />
-                    {currentUser.fotoKk && (
-                      <img src={currentUser.fotoKk} alt="KK" className="mt-2 h-24 rounded-lg object-cover" />
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+              <h2 className="font-bold text-slate-800">Panel Reminder & Log WhatsApp</h2>
+              {waLogs.length === 0 ? (
+                <p className="text-sm text-slate-500">Belum ada riwayat reminder WhatsApp.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-slate-500 border-b">
+                        <th className="py-2">Warga</th>
+                        <th className="py-2">Periode</th>
+                        <th className="py-2">Waktu</th>
+                        <th className="py-2 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {waLogs.map((log) => (
+                        <tr key={log.id} className="border-b last:border-0">
+                          <td className="py-2 font-medium">{log.namaWarga}</td>
+                          <td className="py-2">{log.periode}</td>
+                          <td className="py-2 text-slate-500">{log.waktu}</td>
+                          <td className="py-2 text-right">
+                            <button
+                              onClick={() => handleDeleteWaLog(log.id)}
+                              className="text-red-600 hover:underline text-xs font-semibold"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Dashboard Warga */}
+        {!isAdmin && activeMenu === 'dashboard' && wargaSaatIni && (
+          <div className="space-y-6">
+            <div className="bg-gradient-to-r from-emerald-600 to-teal-600 rounded-3xl p-6 text-white shadow-lg flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-xs bg-white/20 px-2.5 py-0.5 rounded-full font-semibold">
+                    {wargaSaatIni.jabatan || 'Warga'}
+                  </span>
+                  <span className="text-xs bg-white/20 px-2.5 py-0.5 rounded-full">
+                    {wargaSaatIni.hunian === 'Kosong' ? 'Rumah Kosong' : 'Dihuni'}
+                  </span>
+                </div>
+                <h1 className="text-2xl font-bold">{wargaSaatIni.nama}</h1>
+                <p className="text-sm text-emerald-50">
+                  Gang {wargaSaatIni.gang} No. {wargaSaatIni.noRumah} • {wargaSaatIni.statusRumah}
+                </p>
+              </div>
+              <div className="bg-white/15 backdrop-blur rounded-2xl p-4 min-w-[210px]">
+                <p className="text-xs text-emerald-100">Rekening Bendahara ({REKENING_INFO.bank})</p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <span className="font-mono font-bold text-lg">{REKENING_INFO.nomor}</span>
+                  <button
+                    onClick={handleCopyRekening}
+                    className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30"
+                  >
+                    {copiedRek ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-xs text-emerald-100 mt-0.5">a.n. {REKENING_INFO.atasNama}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h2 className="font-bold text-slate-800">Rincian Tarif Iuran Anda</h2>
+                {(() => {
+                  const t = getTarifByHunian(wargaSaatIni.hunian);
+                  return (
+                    <div className="space-y-1.5 text-sm">
+                      <div className="flex justify-between"><span>Keamanan</span><span>{formatRp(t.keamanan)}</span></div>
+                      <div className="flex justify-between"><span>Sampah</span><span>{formatRp(t.sampah)}</span></div>
+                      <div className="flex justify-between"><span>Kas RT</span><span>{formatRp(t.kasRt)}</span></div>
+                      <div className="flex justify-between"><span>Kas Gang</span><span>{formatRp(t.kasGang)}</span></div>
+                      <div className="flex justify-between"><span>Rukem</span><span>{formatRp(t.rukem)}</span></div>
+                      <div className="flex justify-between font-bold text-emerald-700 pt-2 border-t">
+                        <span>Total / Bulan</span><span>{formatRp(t.total)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h2 className="font-bold text-slate-800">Dokumen KK & KTP</h2>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className={`border rounded-xl p-3 space-y-2 text-center ${wargaSaatIni.fotoKk ? 'border-emerald-200 bg-emerald-50/50' : ''}`}>
+                    <p className="text-xs font-semibold text-slate-600">Kartu Keluarga (KK)</p>
+                    {wargaSaatIni.fotoKk ? (
+                      <>
+                        <div className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full text-xs font-semibold">
+                          <Check className="w-3.5 h-3.5" /> Sudah Diunggah
+                        </div>
+                        <div>
+                          <button
+                            onClick={() => setPreviewImage(wargaSaatIni.fotoKk)}
+                            className="text-xs text-emerald-700 font-semibold underline hover:text-emerald-800"
+                          >
+                            Lihat KK
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs text-slate-400">Belum diunggah</p>
+                        <label className="block cursor-pointer bg-slate-100 hover:bg-slate-200 text-xs py-1.5 rounded-lg font-medium">
+                          Upload KK
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => handleUploadDokumenWarga('fotoKk', e.target.files?.[0])}
+                          />
+                        </label>
+                      </>
                     )}
                   </div>
-                  <div className="p-4 border border-dashed rounded-xl">
-                    <p className="text-sm font-semibold mb-2">KTP</p>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) =>
-                        handleFileToBase64(e, (b64) => handleUploadDokumen('fotoKtp', b64))
-                      }
-                      className="text-xs"
-                    />
-                    {currentUser.fotoKtp && (
-                      <img src={currentUser.fotoKtp} alt="KTP" className="mt-2 h-24 rounded-lg object-cover" />
+                  <div className={`border rounded-xl p-3 space-y-2 text-center ${wargaSaatIni.fotoKtp ? 'border-emerald-200 bg-emerald-50/50' : ''}`}>
+                    <p className="text-xs font-semibold text-slate-600">KTP</p>
+                    {wargaSaatIni.fotoKtp ? (
+                      <>
+                        <div className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full text-xs font-semibold">
+                          <Check className="w-3.5 h-3.5" /> Sudah Diunggah
+                        </div>
+                        <div>
+                          <button
+                            onClick={() => setPreviewImage(wargaSaatIni.fotoKtp)}
+                            className="text-xs text-emerald-700 font-semibold underline hover:text-emerald-800"
+                          >
+                            Lihat KTP
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs text-slate-400">Belum diunggah</p>
+                        <label className="block cursor-pointer bg-slate-100 hover:bg-slate-200 text-xs py-1.5 rounded-lg font-medium">
+                          Upload KTP
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => handleUploadDokumenWarga('fotoKtp', e.target.files?.[0])}
+                          />
+                        </label>
+                      </>
                     )}
                   </div>
                 </div>
-
-                <h2 className="font-bold text-slate-800 pt-2">Tagihan Anda</h2>
-                {tagihanList
-                  .filter((t) => t.wargaId === currentUser.id)
-                  .map((t) => (
-                    <div key={t.id} className="p-4 bg-slate-50 rounded-xl flex justify-between items-center">
-                      <div>
-                        <p className="font-semibold text-sm">{t.periode}</p>
-                        <p className="text-xs text-slate-500">{formatRupiah(t.total)} · {t.status}</p>
-                      </div>
-                      {t.status === 'Belum Lunas' && (
-                        <button
-                          onClick={() => setBayarModal(t)}
-                          className="bg-emerald-600 text-white px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"
-                        >
-                          <Upload className="w-3.5 h-3.5" /> Upload Bukti
-                        </button>
-                      )}
-                    </div>
-                  ))}
               </div>
-            )}
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-slate-800">Riwayat & Tagihan Iuran Saya</h2>
+                <span className="text-xs text-slate-500">{tagihanWargaSaatIni.length} tagihan</span>
+              </div>
+              {tagihanWargaSaatIni.length === 0 ? (
+                <div className="text-center py-8 text-sm text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  Belum ada data tagihan untuk akun Anda saat ini.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-slate-500 border-b">
+                        <th className="py-2.5 px-2">Periode</th>
+                        <th className="py-2.5 px-2">Total</th>
+                        <th className="py-2.5 px-2">Status</th>
+                        <th className="py-2.5 px-2 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tagihanWargaSaatIni.map((t) => (
+                        <tr key={t.id} className="border-b last:border-0 hover:bg-slate-50/70">
+                          <td className="py-3 px-2 font-medium text-slate-800">{t.periode}</td>
+                          <td className="py-3 px-2 font-semibold text-slate-700">{formatRp(t.total)}</td>
+                          <td className="py-3 px-2">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                t.status === 'Lunas'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : t.status === 'Menunggu Verifikasi'
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-red-100 text-red-700'
+                              }`}
+                            >
+                              {t.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-2 text-right space-x-2 whitespace-nowrap">
+                            {t.buktiTransfer && (
+                              <button
+                                onClick={() => setPreviewImage(t.buktiTransfer)}
+                                className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 text-xs font-semibold underline"
+                              >
+                                Lihat Bukti
+                              </button>
+                            )}
+                            {t.status === 'Belum Lunas' && (
+                              <button
+                                onClick={() => {
+                                  setBuktiBayar('');
+                                  setBayarTagihan(t);
+                                }}
+                                className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                              >
+                                <Upload className="w-3.5 h-3.5" /> Upload Bukti
+                              </button>
+                            )}
+                            {t.status === 'Menunggu Verifikasi' && (
+                              <button
+                                onClick={() => {
+                                  setBuktiBayar('');
+                                  setBayarTagihan(t);
+                                }}
+                                className="inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-2.5 py-1 rounded-lg text-xs font-semibold transition"
+                              >
+                                Ganti Bukti
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         {/* Data Warga (Admin CRUD) */}
         {isAdmin && activeMenu === 'warga' && (
           <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h1 className="text-2xl font-bold text-slate-800">Data Warga</h1>
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-slate-800">Data Warga</h1>
+                <p className="text-xs text-slate-500">
+                  Total: {wargaList.length} warga ({totalDihuni} Dihuni • {totalKosong} Kosong)
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setRegisterError('');
+                  setShowRegisterModal(true);
+                }}
+                className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+              >
+                <Plus className="w-4 h-4" /> Tambah Warga
+              </button>
             </div>
+
             <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
-                  <tr>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b bg-slate-50">
                     <th className="p-3">Nama</th>
-                    <th className="p-3">Alamat</th>
+                    <th className="p-3">Rumah</th>
                     <th className="p-3">Hunian</th>
                     <th className="p-3">Jabatan</th>
-                    <th className="p-3">Aksi</th>
+                    <th className="p-3">No. WA</th>
+                    <th className="p-3 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {wargaList.map((w) => (
-                    <tr key={w.id}>
-                      <td className="p-3 font-medium">{w.nama}</td>
-                      <td className="p-3">{w.gang} No. {w.noRumah}</td>
-                      <td className="p-3">{w.hunian}</td>
-                      <td className="p-3">
-                        <span className={`px-2.5 py-0.5 rounded-full text-xs border font-medium ${getJabatanBadgeClass(w.jabatan)}`}>
-                          {w.jabatan || 'Warga'}
-                        </span>
-                      </td>
-                      <td className="p-3 flex gap-2">
-                        <button
-                          onClick={() => setDetailWargaModal(w)}
-                          className="p-1.5 bg-slate-100 rounded-lg hover:bg-slate-200"
-                          title="Detail & KK/KTP"
-                        >
-                          <Eye className="w-4 h-4 text-slate-600" />
-                        </button>
-                        <button
-                          onClick={() => setEditWargaForm({ ...w })}
-                          className="p-1.5 bg-amber-100 rounded-lg hover:bg-amber-200"
-                          title="Edit"
-                        >
-                          <Edit3 className="w-4 h-4 text-amber-700" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteWarga(w.id)}
-                          className="p-1.5 bg-red-100 rounded-lg hover:bg-red-200"
-                          title="Hapus"
-                        >
-                          <Trash2 className="w-4 h-4 text-red-700" />
-                        </button>
+                <tbody>
+                  {wargaList.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-slate-500">
+                        Belum ada data warga terdaftar.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    wargaList.map((w) => (
+                      <tr key={w.id} className="border-b last:border-0 hover:bg-slate-50/70">
+                        <td className="p-3 font-medium text-slate-800">{w.nama}</td>
+                        <td className="p-3">
+                          {w.gang} No.{w.noRumah} ({w.statusRumah})
+                        </td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                              w.hunian === 'Kosong'
+                                ? 'bg-slate-100 text-slate-600'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            {w.hunian === 'Kosong' ? 'Kosong (45rb)' : 'Dihuni (80rb)'}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-semibold ${getJabatanBadgeClass(
+                              w.jabatan
+                            )}`}
+                          >
+                            {w.jabatan || 'Warga'}
+                          </span>
+                        </td>
+                        <td className="p-3">{w.noWa}</td>
+                        <td className="p-3 text-right space-x-2 whitespace-nowrap">
+                          <button
+                            onClick={() => setDetailWarga(w)}
+                            className="text-blue-600 hover:text-blue-700"
+                            title="Lihat Detail & KK/KTP"
+                          >
+                            <Eye className="w-4 h-4 inline" />
+                          </button>
+                          <button
+                            onClick={() => setEditWargaForm({ ...w })}
+                            className="text-amber-600 hover:text-amber-700"
+                            title="Edit Warga"
+                          >
+                            <Edit3 className="w-4 h-4 inline" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteWarga(w)}
+                            className="text-red-600 hover:text-red-700"
+                            title="Hapus Warga"
+                          >
+                            <Trash2 className="w-4 h-4 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
         )}
 
-        {/* Monitoring Iuran (Admin) */}
+        {/* Monitoring Iuran (Admin CRUD) */}
         {isAdmin && activeMenu === 'iuran' && (
           <div className="space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-3">
               <h1 className="text-2xl font-bold text-slate-800">Monitoring Iuran</h1>
-              <button
-                onClick={() => setShowTagihanModal(true)}
-                className="bg-emerald-600 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" /> Buat Tagihan
-              </button>
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedPeriode}
+                  onChange={(e) => setSelectedPeriode(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                >
+                  <option value="Desember 2026">Desember 2026</option>
+                  <option value="Januari 2027">Januari 2027</option>
+                  <option value="Februari 2027">Februari 2027</option>
+                </select>
+                <button
+                  onClick={() => {
+                    setTagihanForm({ wargaId: '', periode: selectedPeriode, status: 'Belum Lunas' });
+                    setShowTagihanModal(true);
+                  }}
+                  className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+                >
+                  <Plus className="w-4 h-4" /> Buat Tagihan
+                </button>
+              </div>
             </div>
+
             <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
-                  <tr>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b bg-slate-50">
                     <th className="p-3">Warga</th>
-                    <th className="p-3">Periode</th>
+                    <th className="p-3">Rumah</th>
                     <th className="p-3">Total</th>
                     <th className="p-3">Status</th>
-                    <th className="p-3">Aksi</th>
+                    <th className="p-3">Bukti</th>
+                    <th className="p-3 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {tagihanPeriode.map((t) => (
-                    <tr key={t.id}>
-                      <td className="p-3 font-medium">{t.namaWarga} ({t.gang}-{t.noRumah})</td>
-                      <td className="p-3">{t.periode}</td>
-                      <td className="p-3 font-semibold">{formatRupiah(t.total)}</td>
-                      <td className="p-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold">{t.status}</span>
-                          {t.status === 'Belum Lunas' && (
-                            <button
-                              onClick={() => handleSendWaReminder(t)}
-                              className="bg-emerald-600 text-white px-2.5 py-1 rounded-lg text-xs flex items-center gap-1"
+                <tbody>
+                  {tagihanPeriode.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-slate-500">
+                        Belum ada tagihan untuk periode {selectedPeriode}.
+                      </td>
+                    </tr>
+                  ) : (
+                    tagihanPeriode.map((t) => (
+                      <tr key={t.id} className="border-b last:border-0 hover:bg-slate-50/70">
+                        <td className="p-3 font-medium text-slate-800">{t.namaWarga}</td>
+                        <td className="p-3">
+                          {t.gang} No.{t.noRumah}
+                        </td>
+                        <td className="p-3 font-semibold">{formatRp(t.total)}</td>
+                        <td className="p-3">
+                          <div className="inline-flex items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                t.status === 'Lunas'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : t.status === 'Menunggu Verifikasi'
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-red-100 text-red-700'
+                              }`}
                             >
-                              <MessageCircle className="w-3 h-3" /> WA
+                              {t.status}
+                            </span>
+                            {t.status === 'Belum Lunas' && (
+                              <button
+                                onClick={() => handleSendReminderWa(t)}
+                                className="inline-flex items-center gap-1 bg-green-600 hover:bg-green-700 text-white px-2 py-0.5 rounded-full text-xs font-semibold"
+                                title="Kirim Reminder WhatsApp"
+                              >
+                                <MessageCircle className="w-3 h-3" /> WA
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          {t.buktiTransfer ? (
+                            <button
+                              onClick={() => setPreviewImage(t.buktiTransfer)}
+                              className="text-blue-600 text-xs font-semibold underline"
+                            >
+                              Lihat Bukti
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">-</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right space-x-2 whitespace-nowrap">
+                          {t.status !== 'Lunas' && (
+                            <button
+                              onClick={() => handleUpdateStatusTagihan(t, 'Lunas')}
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold"
+                            >
+                              Lunas
                             </button>
                           )}
-                        </div>
-                      </td>
-                      <td className="p-3 flex gap-2">
-                        {t.buktiTransfer && (
                           <button
-                            onClick={() => setPreviewImageModal({ title: `Bukti Transfer - ${t.namaWarga}`, src: t.buktiTransfer })}
-                            className="px-2.5 py-1 bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold"
+                            onClick={() => handleDeleteTagihan(t.id)}
+                            className="text-red-600 hover:text-red-700"
+                            title="Hapus Tagihan"
                           >
-                            Bukti
+                            <Trash2 className="w-4 h-4 inline" />
                           </button>
-                        )}
-                        {t.status !== 'Lunas' && (
-                          <button
-                            onClick={() => handleKonfirmasiLunas(t)}
-                            className="px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-lg text-xs font-semibold flex items-center gap-1"
-                          >
-                            <CheckCircle2 className="w-3 h-3" /> Konfirmasi & WA
-                          </button>
-                        )}
-                        <button
-                          onClick={() => deleteDoc(doc(db, 'tagihan', t.id))}
-                          className="p-1.5 bg-red-100 rounded-lg"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-red-700" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
         )}
 
-        {/* Reminder WhatsApp Log */}
-        {isAdmin && activeMenu === 'reminder' && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h1 className="text-2xl font-bold text-slate-800">Panel Reminder & Log WhatsApp</h1>
-              <button
-                onClick={async () => {
-                  for (const l of activeWaLogs) {
-                    await deleteDoc(doc(db, 'waLogs', l.id));
-                  }
-                }}
-                className="bg-red-50 text-red-600 border border-red-200 px-3 py-1.5 rounded-lg text-xs font-semibold"
-              >
-                Hapus Semua Log
-              </button>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
-                  <tr>
-                    <th className="p-3">Nama</th>
-                    <th className="p-3">Tipe</th>
-                    <th className="p-3">Periode</th>
-                    <th className="p-3">Waktu</th>
-                    <th className="p-3">Hapus</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {activeWaLogs.map((l) => (
-                    <tr key={l.id}>
-                      <td className="p-3 font-medium">{l.nama}</td>
-                      <td className="p-3">{l.tipe}</td>
-                      <td className="p-3">{l.periode}</td>
-                      <td className="p-3 text-xs text-slate-500">{l.waktu}</td>
-                      <td className="p-3">
-                        <button
-                          onClick={() => deleteDoc(doc(db, 'waLogs', l.id))}
-                          className="p-1.5 bg-red-100 rounded-lg text-red-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Laporan & Export Excel */}
+        {/* Laporan & Export Excel (Admin) */}
         {isAdmin && activeMenu === 'laporan' && (
           <div className="space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-3">
               <h1 className="text-2xl font-bold text-slate-800">Laporan & Export Excel</h1>
-              <button
-                onClick={handleExportExcel}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2"
-              >
-                <FileSpreadsheet className="w-4 h-4" /> Export Excel (.xlsx)
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                <p className="text-xs text-slate-500">Total Pendapatan (Lunas)</p>
-                <p className="text-2xl font-bold text-emerald-600 mt-1">{formatRupiah(totalPendapatan)}</p>
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedPeriode}
+                  onChange={(e) => setSelectedPeriode(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                >
+                  <option value="Desember 2026">Desember 2026</option>
+                  <option value="Januari 2027">Januari 2027</option>
+                  <option value="Februari 2027">Februari 2027</option>
+                </select>
+                <button
+                  onClick={handleExportExcel}
+                  className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Export Excel (.xlsx)
+                </button>
               </div>
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-2 text-sm">
-                <p className="font-bold text-slate-800">Rincian Transfer ke Bendahara RT</p>
-                <div className="flex justify-between"><span>Keamanan</span><span>{formatRupiah(totalKeamanan)}</span></div>
-                <div className="flex justify-between"><span>Sampah</span><span>{formatRupiah(totalSampah)}</span></div>
-                <div className="flex justify-between"><span>Kas RT</span><span>{formatRupiah(totalKasRt)}</span></div>
-                <div className="flex justify-between"><span>Rukem</span><span>{formatRupiah(totalRukem)}</span></div>
-                <div className="flex justify-between font-bold border-t pt-2 text-emerald-700">
-                  <span>Total Setoran RT</span><span>{formatRupiah(totalSetorRt)}</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <p className="text-xs text-slate-500">Total Pendapatan Lunas ({selectedPeriode})</p>
+                <p className="text-3xl font-bold text-emerald-600 mt-1">{formatRp(totalPendapatan)}</p>
+                <p className="text-xs text-slate-500 mt-2">
+                  Dari {lunasPeriode.length} rumah yang sudah lunas.
+                </p>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                <h2 className="font-bold text-slate-800">Rincian Transfer ke Bendahara RT</h2>
+                <div className="text-sm space-y-1">
+                  <div className="flex justify-between"><span>Keamanan</span><span className="font-semibold">{formatRp(totalKeamanan)}</span></div>
+                  <div className="flex justify-between"><span>Sampah</span><span className="font-semibold">{formatRp(totalSampah)}</span></div>
+                  <div className="flex justify-between"><span>Kas RT</span><span className="font-semibold">{formatRp(totalKasRt)}</span></div>
+                  <div className="flex justify-between"><span>Rukem</span><span className="font-semibold">{formatRp(totalRukem)}</span></div>
+                  <div className="flex justify-between pt-2 border-t font-bold text-emerald-700">
+                    <span>Total Setor RT</span>
+                    <span>{formatRp(totalKeamanan + totalSampah + totalKasRt + totalRukem)}</span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* Kas Gang & Pengeluaran (Admin & Warga - Satu Blok Saja) */}
+        {/* Kas Gang & Pengeluaran (Admin & Warga) */}
         {activeMenu === 'kasgang' && (
           <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h1 className="text-2xl font-bold text-slate-800">Kas Gang & Pengeluaran</h1>
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-slate-800">Kas Gang & Pengeluaran</h1>
+                <p className="text-xs text-slate-500">Transparansi pemasukan dan pengeluaran kas gang.</p>
+              </div>
               {isAdmin && (
-                <button
-                  onClick={() => {
-                    setEditPengeluaranId(null);
-                    setPengeluaranForm({
-                      tanggal: new Date().toISOString().split('T')[0],
-                      keterangan: '',
-                      nominal: '',
-                      bukti: ''
-                    });
-                    setShowPengeluaranModal(true);
-                  }}
-                  className="bg-emerald-600 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-1"
-                >
-                  <Plus className="w-4 h-4" /> Catat Pengeluaran
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setSaldoAwalInput(String(saldoAwalKasGang || 0));
+                      setShowSaldoAwalModal(true);
+                    }}
+                    className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+                  >
+                    <Edit3 className="w-4 h-4" /> Atur Saldo Awal
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditPengeluaranId(null);
+                      setPengeluaranForm({
+                        tanggal: new Date().toISOString().split('T')[0],
+                        keterangan: '',
+                        nominal: '',
+                        bukti: ''
+                      });
+                      setShowPengeluaranModal(true);
+                    }}
+                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+                  >
+                    <Plus className="w-4 h-4" /> Catat Pengeluaran
+                  </button>
+                </div>
               )}
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                <p className="text-xs text-slate-500">Saldo Awal (Sebelumnya)</p>
+                <p className="text-xl font-bold text-slate-800">{formatRp(saldoAwalKasGang)}</p>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                <p className="text-xs text-slate-500">Total Kas Gang Masuk</p>
+                <p className="text-xl font-bold text-emerald-600">{formatRp(totalKasGangMasuk)}</p>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                <p className="text-xs text-slate-500">Total Pengeluaran</p>
+                <p className="text-xl font-bold text-red-600">{formatRp(totalPengeluaran)}</p>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                <p className="text-xs text-slate-500">Saldo Kas Gang</p>
+                <p className="text-xl font-bold text-blue-600">{formatRp(saldoKasGang)}</p>
+              </div>
+            </div>
+
             <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
-                  <tr>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b bg-slate-50">
                     <th className="p-3">Tanggal</th>
                     <th className="p-3">Keterangan</th>
                     <th className="p-3">Nominal</th>
                     <th className="p-3">Bukti</th>
-                    {isAdmin && <th className="p-3">Aksi</th>}
+                    {isAdmin && <th className="p-3 text-right">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {pengeluaranList.map((p) => (
-                    <tr key={p.id}>
-                      <td className="p-3">{p.tanggal}</td>
-                      <td className="p-3 font-medium">{p.keterangan}</td>
-                      <td className="p-3 font-semibold text-red-600">{formatRupiah(p.nominal)}</td>
-                      <td className="p-3">
-                        {p.bukti && (
-                          <button
-                            onClick={() => setPreviewImageModal({ title: `Bukti - ${p.keterangan}`, src: p.bukti })}
-                            className="px-2.5 py-1 bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold"
-                          >
-                            Lihat Bukti
-                          </button>
-                        )}
+                <tbody>
+                  {pengeluaranList.length === 0 ? (
+                    <tr>
+                      <td colSpan={isAdmin ? 5 : 4} className="p-6 text-center text-slate-500">
+                        Belum ada catatan pengeluaran kas gang.
                       </td>
-                      {isAdmin && (
-                        <td className="p-3 flex gap-2">
-                          <button
-                            onClick={() => {
-                              setEditPengeluaranId(p.id);
-                              setPengeluaranForm({
-                                tanggal: p.tanggal,
-                                keterangan: p.keterangan,
-                                nominal: p.nominal,
-                                bukti: p.bukti || ''
-                              });
-                              setShowPengeluaranModal(true);
-                            }}
-                            className="p-1.5 bg-amber-100 rounded-lg"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                          </button>
-                          <button
-                            onClick={() => deleteDoc(doc(db, 'pengeluaran', p.id))}
-                            className="p-1.5 bg-red-100 rounded-lg"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-red-700" />
-                          </button>
-                        </td>
-                      )}
                     </tr>
-                  ))}
+                  ) : (
+                    pengeluaranList.map((p) => (
+                      <tr key={p.id} className="border-b last:border-0 hover:bg-slate-50/70">
+                        <td className="p-3 whitespace-nowrap">{p.tanggal}</td>
+                        <td className="p-3 font-medium text-slate-800">{p.keterangan}</td>
+                        <td className="p-3 font-semibold text-red-600">{formatRp(p.nominal)}</td>
+                        <td className="p-3">
+                          {p.bukti ? (
+                            <button
+                              onClick={() => setPreviewImage(p.bukti)}
+                              className="text-blue-600 text-xs font-semibold underline"
+                            >
+                              Lihat Bukti
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">-</span>
+                          )}
+                        </td>
+                        {isAdmin && (
+                          <td className="p-3 text-right space-x-2 whitespace-nowrap">
+                            <button
+                              onClick={() => {
+                                setEditPengeluaranId(p.id);
+                                setPengeluaranForm({
+                                  tanggal: p.tanggal || '',
+                                  keterangan: p.keterangan || '',
+                                  nominal: p.nominal || '',
+                                  bukti: p.bukti || ''
+                                });
+                                setShowPengeluaranModal(true);
+                              }}
+                              className="text-amber-600 hover:text-amber-700"
+                              title="Edit Pengeluaran"
+                            >
+                              <Edit3 className="w-4 h-4 inline" />
+                            </button>
+                            <button
+                              onClick={() => handleDeletePengeluaran(p.id)}
+                              className="text-red-600 hover:text-red-700"
+                              title="Hapus Pengeluaran"
+                            >
+                              <Trash2 className="w-4 h-4 inline" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1106,11 +1531,216 @@ export default function App() {
         )}
       </main>
 
+      {/* Modal Tambah Warga (Panel Admin) */}
+      {showRegisterModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center">
+              <h2 className="font-bold text-lg text-slate-800">Tambah Warga Baru</h2>
+              <button onClick={() => setShowRegisterModal(false)}>
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+            {registerError && (
+              <div className="bg-red-50 text-red-600 text-xs px-3 py-2 rounded-lg border border-red-100">
+                {registerError}
+              </div>
+            )}
+            <form onSubmit={handleRegisterWarga} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nama Lengkap <span className="text-red-500">*</span>
+                </label>
+                <input
+                  required
+                  value={registerForm.nama}
+                  onChange={(e) => setRegisterForm({ ...registerForm, nama: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Username <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    required
+                    value={registerForm.username}
+                    onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Password <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    required
+                    type="password"
+                    value={registerForm.password}
+                    onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Gang</label>
+                  <select
+                    value={registerForm.gang}
+                    onChange={(e) => setRegisterForm({ ...registerForm, gang: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <option value="C10">C10</option>
+                    <option value="C11">C11</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    No. Rumah <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    required
+                    value={registerForm.noRumah}
+                    onChange={(e) => setRegisterForm({ ...registerForm, noRumah: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  No. WhatsApp <span className="text-red-500">*</span>
+                </label>
+                <input
+                  required
+                  value={registerForm.noWa}
+                  onChange={(e) => setRegisterForm({ ...registerForm, noWa: e.target.value })}
+                  placeholder="08xxxxxxxxxx"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Alamat Sesuai KTP <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={registerForm.alamatKtp}
+                  onChange={(e) => setRegisterForm({ ...registerForm, alamatKtp: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Alamat Domisili Sekarang <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={registerForm.alamatDomisili}
+                  onChange={(e) => setRegisterForm({ ...registerForm, alamatDomisili: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Status Rumah</label>
+                  <select
+                    value={registerForm.statusRumah}
+                    onChange={(e) => setRegisterForm({ ...registerForm, statusRumah: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <option value="Pemilik">Pemilik</option>
+                    <option value="Penyewa">Penyewa</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Kondisi Hunian</label>
+                  <select
+                    value={registerForm.hunian}
+                    onChange={(e) => setRegisterForm({ ...registerForm, hunian: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  >
+                    <option value="Diisi">Dihuni (Rp 80.000)</option>
+                    <option value="Kosong">Kosong (Rp 45.000)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Jabatan</label>
+                <select
+                  value={registerForm.jabatan}
+                  onChange={(e) => setRegisterForm({ ...registerForm, jabatan: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                >
+                  <option value="Warga">Warga</option>
+                  <option value="Ketua Gang">Ketua Gang</option>
+                  <option value="Bendahara Gang">Bendahara Gang</option>
+                  <option value="Pengurus RT">Pengurus RT</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(false)}
+                  className="px-4 py-2 rounded-lg text-sm border border-slate-200"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-sm bg-emerald-600 text-white font-semibold"
+                >
+                  Simpan Warga
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail Warga */}
+      {detailWarga && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3">
+            <div className="flex justify-between items-center">
+              <h2 className="font-bold text-lg">Detail Data Warga</h2>
+              <button onClick={() => setDetailWarga(null)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="text-sm space-y-1.5">
+              <p><b>Nama:</b> {detailWarga.nama}</p>
+              <p><b>Rumah:</b> {detailWarga.gang} No.{detailWarga.noRumah} ({detailWarga.statusRumah})</p>
+              <p><b>No. WA:</b> {detailWarga.noWa}</p>
+              <p><b>Alamat KTP:</b> {detailWarga.alamatKtp || '-'}</p>
+              <p><b>Alamat Domisili:</b> {detailWarga.alamatDomisili || '-'}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              {detailWarga.fotoKk && (
+                <button onClick={() => setPreviewImage(detailWarga.fotoKk)} className="bg-slate-100 py-2 rounded-lg text-xs font-semibold">
+                  Lihat Foto KK
+                </button>
+              )}
+              {detailWarga.fotoKtp && (
+                <button onClick={() => setPreviewImage(detailWarga.fotoKtp)} className="bg-slate-100 py-2 rounded-lg text-xs font-semibold">
+                  Lihat Foto KTP
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Edit Warga */}
       {editWargaForm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3">
-            <h2 className="font-bold text-lg">Edit Data Warga</h2>
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center">
+              <h2 className="font-bold text-lg">Edit Data Warga</h2>
+              <button type="button" onClick={() => setEditWargaForm(null)}>
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
             <form onSubmit={handleUpdateWarga} className="space-y-3">
               <input
                 required
@@ -1119,14 +1749,72 @@ export default function App() {
                 className="w-full px-3 py-2 border rounded-lg text-sm"
                 placeholder="Nama"
               />
-              <select
-                value={editWargaForm.hunian}
-                onChange={(e) => setEditWargaForm({ ...editWargaForm, hunian: e.target.value })}
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={editWargaForm.gang || 'C10'}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, gang: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                >
+                  <option value="C10">C10</option>
+                  <option value="C11">C11</option>
+                </select>
+                <input
+                  required
+                  value={editWargaForm.noRumah || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, noRumah: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                  placeholder="No. Rumah"
+                />
+              </div>
+              <input
+                required
+                value={editWargaForm.noWa || ''}
+                onChange={(e) => setEditWargaForm({ ...editWargaForm, noWa: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm"
-              >
-                <option value="Diisi">Dihuni (Rp 80.000)</option>
-                <option value="Kosong">Kosong (Rp 45.000)</option>
-              </select>
+                placeholder="No. WhatsApp"
+              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Alamat Sesuai KTP <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={editWargaForm.alamatKtp || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatKtp: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Alamat Domisili Sekarang <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={editWargaForm.alamatDomisili || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatDomisili: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={editWargaForm.statusRumah || 'Pemilik'}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, statusRumah: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                >
+                  <option value="Pemilik">Pemilik</option>
+                  <option value="Penyewa">Penyewa</option>
+                </select>
+                <select
+                  value={editWargaForm.hunian}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, hunian: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                >
+                  <option value="Diisi">Dihuni (Rp 80.000)</option>
+                  <option value="Kosong">Kosong (Rp 45.000)</option>
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Keterangan / Jabatan
@@ -1136,24 +1824,162 @@ export default function App() {
                   onChange={(e) => setEditWargaForm({ ...editWargaForm, jabatan: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 >
-                  {JABATAN_OPTIONS.map((jabatan) => (
-                    <option key={jabatan} value={jabatan}>
-                      {jabatan}
-                    </option>
-                  ))}
+                  <option value="Warga">Warga</option>
+                  <option value="Ketua Gang">Ketua Gang</option>
+                  <option value="Bendahara Gang">Bendahara Gang</option>
+                  <option value="Pengurus RT">Pengurus RT</option>
                 </select>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditWargaForm(null)}
-                  className="px-4 py-2 border rounded-lg text-sm"
+                  className="px-4 py-2 rounded-lg text-sm border border-slate-200 text-slate-600 hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold"
+                  className="px-4 py-2 rounded-lg text-sm bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                >
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Buat Tagihan */}
+      {showTagihanModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-4">
+            <h2 className="font-bold text-lg">Buat Tagihan Baru</h2>
+            <form onSubmit={handleCreateTagihan} className="space-y-3">
+              <select
+                required
+                value={tagihanForm.wargaId}
+                onChange={(e) => setTagihanForm({ ...tagihanForm, wargaId: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm"
+              >
+                <option value="">Pilih Warga</option>
+                {wargaList.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.nama} ({w.gang} No.{w.noRumah})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={tagihanForm.periode}
+                onChange={(e) => setTagihanForm({ ...tagihanForm, periode: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm"
+              >
+                <option value="Desember 2026">Desember 2026</option>
+                <option value="Januari 2027">Januari 2027</option>
+                <option value="Februari 2027">Februari 2027</option>
+              </select>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowTagihanModal(false)} className="px-4 py-2 border rounded-lg text-sm">
+                  Batal
+                </button>
+                <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Upload Bukti Bayar (Warga) */}
+      {bayarTagihan && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-4">
+            <h2 className="font-bold text-lg">Upload Bukti Transfer</h2>
+            <p className="text-sm text-slate-600">
+              Periode {bayarTagihan.periode} — <b>{formatRp(bayarTagihan.total)}</b>
+            </p>
+            <form onSubmit={handleSubmitBayar} className="space-y-3">
+              <input
+                required
+                type="file"
+                accept="image/*"
+                onChange={(e) => readFileAsDataUrl(e.target.files?.[0], setBuktiBayar)}
+                className="w-full text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setBayarTagihan(null)} className="px-4 py-2 border rounded-lg text-sm">
+                  Batal
+                </button>
+                <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold">
+                  Kirim Bukti
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pengeluaran Kas Gang */}
+      {showPengeluaranModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-4">
+            <h2 className="font-bold text-lg">{editPengeluaranId ? 'Edit Pengeluaran' : 'Catat Pengeluaran'}</h2>
+            <form onSubmit={handleSavePengeluaran} className="space-y-3">
+              <input
+                required
+                type="date"
+                value={pengeluaranForm.tanggal}
+                onChange={(e) => setPengeluaranForm({ ...pengeluaranForm, tanggal: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              />
+              <input
+                required
+                type="text"
+                placeholder="Keterangan pengeluaran"
+                value={pengeluaranForm.keterangan}
+                onChange={(e) => setPengeluaranForm({ ...pengeluaranForm, keterangan: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              />
+              <input
+                required
+                type="number"
+                min="0"
+                placeholder="Nominal (Rp)"
+                value={pengeluaranForm.nominal}
+                onChange={(e) => setPengeluaranForm({ ...pengeluaranForm, nominal: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Upload Bukti Dokumen {!editPengeluaranId && <span className="text-red-500">*</span>}
+                </label>
+                <input
+                  required={!editPengeluaranId}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    readFileAsDataUrl(e.target.files?.[0], (dataUrl) =>
+                      setPengeluaranForm((prev) => ({ ...prev, bukti: dataUrl }))
+                    )
+                  }
+                  className="w-full text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPengeluaranModal(false);
+                    setEditPengeluaranId(null);
+                  }}
+                  className="px-4 py-2 border border-slate-200 rounded-lg text-sm"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"
                 >
                   Simpan
                 </button>
@@ -1163,161 +1989,55 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Detail Warga (KK & KTP) */}
-      {detailWargaModal && (
+      {/* Modal Saldo Awal Kas Gang (Admin) */}
+      {showSaldoAwalModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3">
-            <div className="flex justify-between items-center">
-              <h2 className="font-bold text-lg">{detailWargaModal.nama}</h2>
-              <button onClick={() => setDetailWargaModal(null)}><X className="w-5 h-5" /></button>
-            </div>
-            <p className="text-sm text-slate-600">{detailWargaModal.gang} No. {detailWargaModal.noRumah} · {detailWargaModal.noWa}</p>
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              <div>
-                <p className="text-xs font-semibold mb-1">Foto KK</p>
-                {detailWargaModal.fotoKk ? (
-                  <img src={detailWargaModal.fotoKk} alt="KK" className="rounded-lg w-full h-28 object-cover" />
-                ) : (
-                  <p className="text-xs text-slate-400">Belum diunggah</p>
-                )}
-              </div>
-              <div>
-                <p className="text-xs font-semibold mb-1">Foto KTP</p>
-                {detailWargaModal.fotoKtp ? (
-                  <img src={detailWargaModal.fotoKtp} alt="KTP" className="rounded-lg w-full h-28 object-cover" />
-                ) : (
-                  <p className="text-xs text-slate-400">Belum diunggah</p>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Bayar (Warga) */}
-      {bayarModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSubmitBayar} className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3">
-            <h2 className="font-bold text-lg">Upload Bukti Transfer</h2>
-            <p className="text-sm text-slate-600">
-              {bayarModal.periode} — <strong>{formatRupiah(bayarModal.total)}</strong>
+          <div className="bg-white w-full max-w-sm rounded-2xl p-6 space-y-4">
+            <h2 className="font-bold text-lg text-slate-800">Atur Saldo Awal Kas Gang</h2>
+            <p className="text-xs text-slate-500">
+              Masukkan saldo kas gang yang sudah ada sebelumnya. Saldo akan otomatis bertambah setiap ada iuran kas gang yang lunas.
             </p>
-            <input
-              type="file"
-              required
-              accept="image/*"
-              onChange={(e) => handleFileToBase64(e, setBuktiBayarData)}
-              className="w-full text-xs"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setBayarModal(null)} className="px-4 py-2 border rounded-lg text-sm">
-                Batal
-              </button>
-              <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold">
-                Kirim Bukti
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal Buat Tagihan */}
-      {showTagihanModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateTagihan} className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3">
-            <h2 className="font-bold text-lg">Buat Tagihan Baru</h2>
-            <select
-              required
-              value={tagihanForm.wargaId}
-              onChange={(e) => setTagihanForm({ ...tagihanForm, wargaId: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm"
-            >
-              <option value="">Pilih Warga</option>
-              {wargaList.map((w) => (
-                <option key={w.id} value={w.id}>{w.nama} ({w.gang}-{w.noRumah})</option>
-              ))}
-            </select>
-            <input
-              required
-              value={tagihanForm.periode}
-              onChange={(e) => setTagihanForm({ ...tagihanForm, periode: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowTagihanModal(false)} className="px-4 py-2 border rounded-lg text-sm">
-                Batal
-              </button>
-              <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold">
-                Simpan
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal Catat / Edit Pengeluaran */}
-      {showPengeluaranModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSavePengeluaran} className="bg-white w-full max-w-md rounded-2xl p-6 space-y-3">
-            <h2 className="font-bold text-lg">
-              {editPengeluaranId ? 'Edit Pengeluaran' : 'Catat Pengeluaran Kas Gang'}
-            </h2>
-            <input
-              type="date"
-              required
-              value={pengeluaranForm.tanggal}
-              onChange={(e) => setPengeluaranForm({ ...pengeluaranForm, tanggal: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm"
-            />
-            <input
-              required
-              placeholder="Keterangan pengeluaran"
-              value={pengeluaranForm.keterangan}
-              onChange={(e) => setPengeluaranForm({ ...pengeluaranForm, keterangan: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm"
-            />
-            <input
-              type="number"
-              required
-              placeholder="Nominal (Rp)"
-              value={pengeluaranForm.nominal}
-              onChange={(e) => setPengeluaranForm({ ...pengeluaranForm, nominal: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm"
-            />
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Upload Bukti Dokumen *</label>
-              <input
-                type="file"
-                required={!editPengeluaranId}
-                accept="image/*"
-                onChange={(e) =>
-                  handleFileToBase64(e, (b64) => setPengeluaranForm({ ...pengeluaranForm, bukti: b64 }))
-                }
-                className="w-full text-xs mt-1"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowPengeluaranModal(false)} className="px-4 py-2 border rounded-lg text-sm">
-                Batal
-              </button>
-              <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold">
-                Simpan
-              </button>
-            </div>
-          </form>
+            <form onSubmit={handleSaveSaldoAwal} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nominal Saldo Awal (Rp)
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  value={saldoAwalInput}
+                  onChange={(e) => setSaldoAwalInput(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowSaldoAwalModal(false)}
+                  className="px-4 py-2 border border-slate-200 rounded-lg text-sm"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold"
+                >
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
       {/* Modal Preview Gambar */}
-      {previewImageModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50" onClick={() => setPreviewImageModal(null)}>
-          <div className="bg-white rounded-2xl p-4 max-w-lg w-full" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="font-bold text-sm">{previewImageModal.title}</h3>
-              <button onClick={() => setPreviewImageModal(null)}><X className="w-5 h-5" /></button>
-            </div>
-            <img src={previewImageModal.src} alt="Preview" className="w-full rounded-xl max-h-[75vh] object-contain" />
-          </div>
+      {previewImage && (
+        <div
+          className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50"
+          onClick={() => setPreviewImage('')}
+        >
+          <img src={previewImage} alt="Preview" className="max-h-[85vh] rounded-xl shadow-2xl" />
         </div>
       )}
     </div>
