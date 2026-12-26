@@ -1761,6 +1761,8 @@ export default function App() {
             </div>
             <div className="text-sm space-y-1.5">
               <p><b>Nama:</b> {detailWarga.nama}</p>
+              <p><b>Username:</b> {detailWarga.username || '-'}</p>
+              <p><b>Password:</b> <span className="font-mono bg-slate-100 px-2 py-0.5 rounded">{detailWarga.password || '-'}</span></p>
               <p><b>Rumah:</b> {detailWarga.gang} No.{detailWarga.noRumah} ({detailWarga.statusRumah})</p>
               <p><b>No. WA:</b> {detailWarga.noWa}</p>
               <p><b>Alamat KTP:</b> {detailWarga.alamatKtp || '-'}</p>
@@ -1800,52 +1802,17 @@ export default function App() {
                 className="w-full px-3 py-2 border rounded-lg text-sm"
                 placeholder="Nama"
               />
-              <div className="grid grid-cols-2 gap-3">
-                <select
-                  value={editWargaForm.gang || 'C10'}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, gang: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm"
-                >
-                  <option value="C10">C10</option>
-                  <option value="C11">C11</option>
-                </select>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Password Warga
+                </label>
                 <input
                   required
-                  value={editWargaForm.noRumah || ''}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, noRumah: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm"
-                  placeholder="No. Rumah (cth: 5 & 6)"
-                />
-              </div>
-              <input
-                required
-                value={editWargaForm.noWa || ''}
-                onChange={(e) => setEditWargaForm({ ...editWargaForm, noWa: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm"
-                placeholder="No. WhatsApp"
-              />
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Alamat Sesuai KTP <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={editWargaForm.alamatKtp || ''}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatKtp: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Alamat Domisili Sekarang <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={editWargaForm.alamatDomisili || ''}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatDomisili: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  type="text"
+                  value={editWargaForm.password || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, password: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono"
+                  placeholder="Password baru warga"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
