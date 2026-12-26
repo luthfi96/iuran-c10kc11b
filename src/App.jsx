@@ -1,35 +1,39 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getFirestore,
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+} from 'firebase/firestore';
 import {
   Home,
   Users,
-  Mail,
   Receipt,
   CreditCard,
   FileText,
+  MessageCircle,
+  LogOut,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Trash2,
   Plus,
   Search,
-  Send,
-  Eye,
-  Check,
-  CheckCircle2,
-  AlertCircle,
-  Clock,
-  Calendar,
-  Upload,
-  Lock,
-  Unlock,
+  Copy,
   X,
-  Menu,
+  UserPlus,
+  Download,
+  Shield,
   Building2,
-  Printer,
-  Database,
-  Trash2,
-  MessageCircle,
 } from 'lucide-react';
-import { initializeApp } from 'firebase/app';
-import { getFirestore, doc, onSnapshot, setDoc } from 'firebase/firestore';
 
-// Konfigurasi & Inisialisasi Firebase Firestore (disatukan agar jalan di 1 file)
+// ============================================================================
+// INISIALISASI FIREBASE FIRESTORE (REAL-TIME)
+// ============================================================================
 const firebaseConfig = {
   apiKey: 'AIzaSyDKldrmkqoyarQ60HwwwwmFNfNcIbKiNN8',
   authDomain: 'iuranc10kc11b.firebaseapp.com',
@@ -40,50 +44,158 @@ const firebaseConfig = {
   measurementId: 'G-6TJD3E54MW',
 };
 
-const firebaseApp = initializeApp(firebaseConfig);
+const firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
 
-// Konstanta Tarif Iuran Warga GCC 2 Blok C
-const TARIF = {
-  keamanan: 40000,
-  sampah: 25000,
-  kasGang: 5000,
-  kasRT: 5000,
-  rukem: 5000,
-};
-
-const TOTAL_DIISI =
-  TARIF.keamanan + TARIF.sampah + TARIF.kasGang + TARIF.kasRT + TARIF.rukem; // Rp 80.000
-const TOTAL_KOSONG = TARIF.keamanan + TARIF.kasGang; // Rp 45.000
-
-const PIN_PENGURUS_DEFAULT = '1234';
-const SUPER_ADMIN_USERNAMES = ['superadmin', 'admin'];
-const STORAGE_KEY_WARGA = 'gcc2_warga_v2';
-const STORAGE_KEY_TAGIHAN = 'gcc2_tagihan_v2';
-const STORAGE_KEY_LOGS = 'gcc2_email_logs_v2';
-const STORAGE_KEY_PENGELUARAN = 'gcc2_pengeluaran_kas_v1';
-
+// ============================================================================
+// KONFIGURASI UTAMA & DATA AWAL
+// ============================================================================
 const REKENING_BENDAHARA = {
   bank: 'BCA',
-  noRek: '7120-8899-4411',
+  nomor: '1234567890',
   atasNama: 'FIKI NURRACHMAN',
-  namaBendahara: 'FIKI NURRACHMAN',
-  catatan: 'Harap cantumkan No. Rumah pada berita transfer',
+  keterangan: 'Transfer iuran bulanan GCC 2 Blok C (Gang C10 & C11)',
 };
 
-// Helper format Rupiah
+const TARIF_DEFAULT = {
+  sampah: 25000,
+  keamanan: 35000,
+  kasRT: 15000,
+  rukem: 10000,
+  kasGang: 15000,
+};
+
+const TOTAL_TARIF =
+  TARIF_DEFAULT.sampah +
+  TARIF_DEFAULT.keamanan +
+  TARIF_DEFAULT.kasRT +
+  TARIF_DEFAULT.rukem +
+  TARIF_DEFAULT.kasGang;
+
+const INITIAL_WARGA = [
+  {
+    id: 'w-1',
+    username: 'budi',
+    password: '123',
+    nama: 'Budi Santoso',
+    gang: 'C10',
+    noRumah: 'No. 01',
+    noHp: '081234567890',
+    statusRumah: 'Pemilik',
+    hunian: 'Diisi',
+    jabatan: 'Ketua Gang',
+  },
+  {
+    id: 'w-2',
+    username: 'siti',
+    password: '123',
+    nama: 'Siti Aminah',
+    gang: 'C10',
+    noRumah: 'No. 02',
+    noHp: '081298765432',
+    statusRumah: 'Pemilik',
+    hunian: 'Diisi',
+    jabatan: 'Pengurus RT',
+  },
+  {
+    id: 'w-3',
+    username: 'andi',
+    password: '123',
+    nama: 'Andi Wijaya',
+    gang: 'C11',
+    noRumah: 'No. 01',
+    noHp: '085611223344',
+    statusRumah: 'Penyewa',
+    hunian: 'Diisi',
+    jabatan: 'Warga',
+  },
+  {
+    id: 'w-4',
+    username: 'dedi',
+    password: '123',
+    nama: 'Dedi Kurniawan',
+    gang: 'C11',
+    noRumah: 'No. 02',
+    noHp: '087755667788',
+    statusRumah: 'Pemilik',
+    hunian: 'Kosong',
+    jabatan: 'Warga',
+  },
+];
+
+const INITIAL_TAGIHAN = [
+  {
+    id: 't-1',
+    wargaId: 'w-1',
+    houseKey: 'C10|No. 01',
+    periode: '2026-12',
+    rincian: { ...TARIF_DEFAULT },
+    total: TOTAL_TARIF,
+    statusPembayaran: 'Lunas',
+    paidAt: '2026-12-05T08:30:00Z',
+    metode: 'Transfer BCA',
+  },
+  {
+    id: 't-2',
+    wargaId: 'w-2',
+    houseKey: 'C10|No. 02',
+    periode: '2026-12',
+    rincian: { ...TARIF_DEFAULT },
+    total: TOTAL_TARIF,
+    statusPembayaran: 'Menunggu Verifikasi',
+    paidAt: '2026-12-10T14:20:00Z',
+    metode: 'Transfer BCA',
+  },
+  {
+    id: 't-3',
+    wargaId: 'w-3',
+    houseKey: 'C11|No. 01',
+    periode: '2026-12',
+    rincian: { ...TARIF_DEFAULT },
+    total: TOTAL_TARIF,
+    statusPembayaran: 'Belum Lunas',
+    paidAt: null,
+    metode: '',
+  },
+  {
+    id: 't-4',
+    wargaId: 'w-4',
+    houseKey: 'C11|No. 02',
+    periode: '2026-12',
+    rincian: { ...TARIF_DEFAULT },
+    total: TOTAL_TARIF,
+    statusPembayaran: 'Belum Lunas',
+    paidAt: null,
+    metode: '',
+  },
+];
+
+const INITIAL_PENGELUARAN = [
+  {
+    id: 'p-1',
+    tanggal: '2026-12-06',
+    keterangan: 'Pembelian lampu jalan Gang C10',
+    nominal: 45000,
+    periode: '2026-12',
+  },
+];
+
+// ============================================================================
+// FUNGSI HELPER
+// ============================================================================
 const formatRp = (num) => {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     minimumFractionDigits: 0,
-  }).format(num || 0);
+  }).format(Number(num) || 0);
 };
 
-// Helper periode bulan berjalan (YYYY-MM)
-const getCurrentPeriode = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+const formatPhoneWa = (phone) => {
+  if (!phone) return '';
+  let clean = String(phone).replace(/\D/g, '');
+  if (clean.startsWith('0')) clean = '62' + clean.slice(1);
+  return clean;
 };
 
 const formatPeriodeLabel = (periode) => {
@@ -93,440 +205,129 @@ const formatPeriodeLabel = (periode) => {
     'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
     'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
   ];
-  return `${bulan[parseInt(m, 10) - 1] || m} ${y}`;
+  return `${bulan[Number(m) - 1] || m} ${y}`;
 };
 
-// Helper format nomor HP Indonesia ke format WhatsApp (628...)
-const formatPhoneWa = (phone) => {
-  if (!phone) return '';
-  let digits = String(phone).replace(/\D/g, '');
-  if (digits.startsWith('0')) {
-    digits = '62' + digits.slice(1);
-  } else if (digits.startsWith('8')) {
-    digits = '62' + digits;
-  }
-  return digits;
-};
+const makeHouseKey = (gang, noRumah) =>
+  `${String(gang || '').trim().toUpperCase()}|${String(noRumah || '').trim().toUpperCase()}`;
 
+// ============================================================================
+// KOMPONEN UTAMA
+// ============================================================================
 export default function App() {
-  // Mode tampilan: 'warga' (akses publik) atau 'admin' (hanya Super Admin via PIN)
-  const [roleMode, setRoleMode] = useState('warga');
+  // State Auth (Satu Pintu Login)
+  const [currentUser, setCurrentUser] = useState(null); // { role: 'admin' | 'warga', data? }
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  // State Data (Real-time dari Firebase Firestore)
+  const [wargaList, setWargaList] = useState(INITIAL_WARGA);
+  const [tagihanList, setTagihanList] = useState(INITIAL_TAGIHAN);
+  const [pengeluaranList, setPengeluaranList] = useState(INITIAL_PENGELUARAN);
+  const [waLogs, setWaLogs] = useState([]);
+
+  // Sinkronisasi Real-time ke Firebase Firestore
+  useEffect(() => {
+    const unsubWarga = onSnapshot(
+      collection(db, 'warga'),
+      (snap) => {
+        if (!snap.empty) {
+          setWargaList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+      },
+      (err) => console.error('Firestore warga error:', err)
+    );
+
+    const unsubTagihan = onSnapshot(
+      collection(db, 'tagihan'),
+      (snap) => {
+        if (!snap.empty) {
+          setTagihanList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+      },
+      (err) => console.error('Firestore tagihan error:', err)
+    );
+
+    const unsubPengeluaran = onSnapshot(
+      collection(db, 'pengeluaran'),
+      (snap) => {
+        if (!snap.empty) {
+          setPengeluaranList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+      },
+      (err) => console.error('Firestore pengeluaran error:', err)
+    );
+
+    const unsubWa = onSnapshot(
+      collection(db, 'waLogs'),
+      (snap) => {
+        const logs = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''));
+        setWaLogs(logs);
+      },
+      (err) => console.error('Firestore waLogs error:', err)
+    );
+
+    return () => {
+      unsubWarga();
+      unsubTagihan();
+      unsubPengeluaran();
+      unsubWa();
+    };
+  }, []);
+
+  // State Navigasi & Filter
   const [activeMenu, setActiveMenu] = useState('dashboard');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // State data utama (100% Live dari Firebase Firestore + cache localStorage)
-  const [wargaList, setWargaList] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_WARGA);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [tagihanList, setTagihanList] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_TAGIHAN);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [emailLogs, setEmailLogs] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_LOGS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [pengeluaranList, setPengeluaranList] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_PENGELUARAN);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  // State filter & pilihan
-  const [selectedPeriode, setSelectedPeriode] = useState(getCurrentPeriode());
-  const [filterGang, setFilterGang] = useState('Semua');
-  const [filterStatus, setFilterStatus] = useState('Semua');
+  const [selectedPeriode, setSelectedPeriode] = useState('2026-12');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedWargaId, setSelectedWargaId] = useState('');
 
-  // State Login Warga (berdasarkan Username & Password masing-masing)
-  const [wargaLoginUser, setWargaLoginUser] = useState('');
-  const [wargaLoginPass, setWargaLoginPass] = useState('');
-  const [wargaLoginError, setWargaLoginError] = useState('');
-  const [loggedInWargaId, setLoggedInWargaId] = useState(() => {
-    try {
-      return localStorage.getItem('gcc2_logged_in_warga_id') || '';
-    } catch {
-      return '';
-    }
-  });
-
-  // State form pembayaran warga / pengurus
-  const [metodeBayar, setMetodeBayar] = useState('Transfer BCA');
-  const [catatanBayar, setCatatanBayar] = useState('');
-  const [buktiFileName, setBuktiFileName] = useState('');
-  const [buktiDataUrl, setBuktiDataUrl] = useState('');
-
-  // State form pendaftaran warga baru
-  const [newWarga, setNewWarga] = useState({
-    username: '',
-    password: '',
-    nama: '',
-    email: '',
-    noHp: '',
-    gang: 'Gang C10 Kecil',
-    noRumah: '',
-    statusRumah: 'Diisi',
-    statusKepemilikan: 'Pemilik',
-    jabatan: 'Warga',
-    alamatTinggal: '',
-    fotoKK: '',
-    fotoKTP: '',
-  });
-
-  // State UI, Toast, Modals & Pengurus
+  // State Modal & Toast
   const [toast, setToast] = useState(null);
-  const [isPengurusUnlocked, setIsPengurusUnlocked] = useState(false);
-  const [pinModal, setPinModal] = useState({ open: false, onSuccess: null });
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState('');
-
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [detailWargaModal, setDetailWargaModal] = useState(null);
   const [bayarModal, setBayarModal] = useState(null);
   const [kuitansiModal, setKuitansiModal] = useState(null);
-  const [emailModal, setEmailModal] = useState(null);
   const [pengeluaranModal, setPengeluaranModal] = useState(false);
-  const [previewBuktiModal, setPreviewBuktiModal] = useState(null);
+  const [deleteConfirmModal, setDeleteConfirmModal] = useState(null);
 
+  // State Form Daftar Warga
+  const [regForm, setRegForm] = useState({
+    nama: '',
+    username: '',
+    password: '',
+    gang: 'C10',
+    noRumah: '',
+    noHp: '',
+    statusRumah: 'Pemilik',
+    hunian: 'Diisi',
+    jabatan: 'Warga',
+  });
+
+  // State Form Pembayaran & Pengeluaran
+  const [payMetode, setPayMetode] = useState('Transfer BCA');
   const [newPengeluaran, setNewPengeluaran] = useState({
-    tanggal: new Date().toISOString().slice(0, 10),
+    tanggal: '2026-12-26',
     keterangan: '',
     nominal: '',
-    buktiNama: '',
-    buktiDataUrl: '',
   });
+
+  const isAdmin = currentUser?.role === 'admin';
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
-    setTimeout(() => {
-      setToast((prev) => (prev && prev.message === message ? null : prev));
-    }, 3500);
+    setTimeout(() => setToast(null), 3500);
   };
 
-  // Simpan sesi login warga di localStorage
-  useEffect(() => {
-    try {
-      if (loggedInWargaId) {
-        localStorage.setItem('gcc2_logged_in_warga_id', loggedInWargaId);
-      } else {
-        localStorage.removeItem('gcc2_logged_in_warga_id');
-      }
-    } catch {
-      // Abaikan
-    }
-  }, [loggedInWargaId]);
-
-  const isAdmin = roleMode === 'admin';
-  const currentWarga = useMemo(
-    () => wargaList.find((w) => w.id === loggedInWargaId) || null,
-    [wargaList, loggedInWargaId]
-  );
-
-  const handleWargaLogin = (e) => {
-    e.preventDefault();
-    const u = wargaLoginUser.trim().toLowerCase();
-    const p = wargaLoginPass.trim();
-
-    // Cek apakah login sebagai Super Admin
-    if (SUPER_ADMIN_USERNAMES.includes(u) && p === PIN_PENGURUS_DEFAULT) {
-      setIsPengurusUnlocked(true);
-      setRoleMode('admin');
-      setActiveMenu('dashboard');
-      setWargaLoginUser('');
-      setWargaLoginPass('');
-      setWargaLoginError('');
-      showToast('Berhasil login sebagai Super Admin (Pengurus).');
-      return;
-    }
-
-    const found = wargaList.find(
-      (w) => (w.username || '').toLowerCase() === u && (w.password || '123456') === p
-    );
-    if (found) {
-      setRoleMode('warga');
-      setLoggedInWargaId(found.id);
-      setSelectedWargaId(found.id);
-      setWargaLoginUser('');
-      setWargaLoginPass('');
-      setWargaLoginError('');
-      showToast(`Selamat datang, ${found.nama} (${found.noRumah})!`);
-    } else {
-      setWargaLoginError('Username atau password salah.');
-    }
-  };
-
-  const handleWargaLogout = () => {
-    setLoggedInWargaId('');
-    setRoleMode('warga');
-    setIsPengurusUnlocked(false);
-    setActiveMenu('dashboard');
-    showToast('Anda telah keluar.');
-  };
-
-  // Sinkronisasi real-time dengan Firebase Firestore
-  useEffect(() => {
-    const syncRef = doc(db, 'iuran_gcc2', 'main_state');
-    const unsubscribe = onSnapshot(
-      syncRef,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (Array.isArray(data.wargaList)) setWargaList(data.wargaList);
-          if (Array.isArray(data.tagihanList)) setTagihanList(data.tagihanList);
-          if (Array.isArray(data.emailLogs)) setEmailLogs(data.emailLogs);
-          if (Array.isArray(data.pengeluaranList)) setPengeluaranList(data.pengeluaranList);
-        }
-      },
-      (err) => {
-        console.warn('Mode lokal aktif (Firestore belum siap):', err.message);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
-
-  const saveToFirestore = (patch) => {
-    try {
-      const syncRef = doc(db, 'iuran_gcc2', 'main_state');
-      setDoc(syncRef, patch, { merge: true }).catch(() => {});
-    } catch {
-      // Abaikan jika Firestore belum diaktifkan
-    }
-  };
-
-  // Simpan otomatis ke localStorage & Firestore
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_WARGA, JSON.stringify(wargaList));
-      saveToFirestore({ wargaList });
-    } catch {
-      // Abaikan jika storage penuh
-    }
-  }, [wargaList]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_TAGIHAN, JSON.stringify(tagihanList));
-      saveToFirestore({ tagihanList });
-    } catch {
-      // Abaikan
-    }
-  }, [tagihanList]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(emailLogs));
-      saveToFirestore({ emailLogs });
-    } catch {
-      // Abaikan
-    }
-  }, [emailLogs]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_PENGELUARAN, JSON.stringify(pengeluaranList));
-      saveToFirestore({ pengeluaranList });
-    } catch {
-      // Abaikan
-    }
-  }, [pengeluaranList]);
-
-  // Pastikan warga yang dipilih tetap valid
-  useEffect(() => {
-    if (!selectedWargaId && wargaList.length > 0) {
-      setSelectedWargaId(wargaList[0].id);
-    }
-  }, [wargaList, selectedWargaId]);
-
-  // Guard PIN Pengurus
-  const requirePengurus = (action) => {
-    if (isPengurusUnlocked) {
-      action();
-    } else {
-      setPinInput('');
-      setPinError('');
-      setPinModal({ open: true, onSuccess: action });
-    }
-  };
-
-  const handleSubmitPin = (e) => {
-    e.preventDefault();
-    if (pinInput.trim() === PIN_PENGURUS_DEFAULT) {
-      setIsPengurusUnlocked(true);
-      const callback = pinModal.onSuccess;
-      setPinModal({ open: false, onSuccess: null });
-      setPinInput('');
-      setPinError('');
-      showToast('Akses Pengurus dibuka.');
-      if (callback) callback();
-    } else {
-      setPinError('PIN salah. Gunakan PIN default: 1234');
-    }
-  };
-
-  // Buat tagihan otomatis untuk periode tertentu jika belum ada
-  const ensureTagihanForPeriode = (periode) => {
-    setTagihanList((prev) => {
-      const existingKeys = new Set(prev.map((t) => `${t.wargaId}_${t.periode}`));
-      const additions = [];
-      wargaList.forEach((w) => {
-        if (!existingKeys.has(`${w.id}_${periode}`)) {
-          const isDiisi = w.statusRumah === 'Diisi';
-          additions.push({
-            id: `t-${w.id}-${periode}`,
-            wargaId: w.id,
-            periode,
-            rincian: isDiisi
-              ? { ...TARIF }
-              : {
-                  keamanan: TARIF.keamanan,
-                  sampah: 0,
-                  kasGang: TARIF.kasGang,
-                  kasRT: 0,
-                  rukem: 0,
-                },
-            total: isDiisi ? TOTAL_DIISI : TOTAL_KOSONG,
-            statusPembayaran: 'Belum Lunas',
-            metodeBayar: '',
-            tanggalBayar: '',
-            buktiTransfer: '',
-            catatan: '',
-          });
-        }
-      });
-      return additions.length > 0 ? [...additions, ...prev] : prev;
-    });
-  };
-
-  // Gabungkan warga & tagihan untuk periode terpilih
-  const rowsPeriode = useMemo(() => {
-    return wargaList
-      .map((warga) => {
-        const tagihan =
-          tagihanList.find((t) => t.wargaId === warga.id && t.periode === selectedPeriode) || {
-            id: `t-${warga.id}-${selectedPeriode}`,
-            wargaId: warga.id,
-            periode: selectedPeriode,
-            rincian:
-              warga.statusRumah === 'Diisi'
-                ? { ...TARIF }
-                : {
-                    keamanan: TARIF.keamanan,
-                    sampah: 0,
-                    kasGang: TARIF.kasGang,
-                    kasRT: 0,
-                    rukem: 0,
-                  },
-            total: warga.statusRumah === 'Diisi' ? TOTAL_DIISI : TOTAL_KOSONG,
-            statusPembayaran: 'Belum Lunas',
-            metodeBayar: '',
-            tanggalBayar: '',
-            buktiTransfer: '',
-            catatan: '',
-          };
-        return { warga, tagihan };
-      })
-      .filter(({ warga, tagihan }) => {
-        if (filterGang !== 'Semua' && warga.gang !== filterGang) return false;
-        if (filterStatus !== 'Semua' && tagihan.statusPembayaran !== filterStatus) return false;
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          return (
-            warga.nama.toLowerCase().includes(q) ||
-            warga.noRumah.toLowerCase().includes(q) ||
-            warga.email.toLowerCase().includes(q)
-          );
-        }
-        return true;
-      });
-  }, [wargaList, tagihanList, selectedPeriode, filterGang, filterStatus, searchQuery]);
-
-  // Statistik ringkas
-  const stats = useMemo(() => {
-    // Gunakan No. Rumah unik agar rumah yang memiliki akun Pemilik & Penyewa tidak dihitung dobel
-    const uniqueRumahMap = new Map();
-    wargaList.forEach((w) => {
-      const key = `${w.gang}__${w.noRumah.trim().toLowerCase()}`;
-      if (!uniqueRumahMap.has(key) || w.statusKepemilikan === 'Penyewa') {
-        uniqueRumahMap.set(key, w);
-      }
-    });
-    const uniqueWargaList = Array.from(uniqueRumahMap.values());
-
-    const allRows = uniqueWargaList.map((w) => {
-      const t = tagihanList.find((item) => item.wargaId === w.id && item.periode === selectedPeriode);
-      return {
-        warga: w,
-        total: t ? t.total : w.statusRumah === 'Diisi' ? TOTAL_DIISI : TOTAL_KOSONG,
-        status: t ? t.statusPembayaran : 'Belum Lunas',
-      };
-    });
-
-    const totalTarget = allRows.reduce((sum, r) => sum + r.total, 0);
-    const totalTerkumpul = allRows
-      .filter((r) => r.status === 'Lunas')
-      .reduce((sum, r) => sum + r.total, 0);
-    const countLunas = allRows.filter((r) => r.status === 'Lunas').length;
-    const countPending = allRows.filter((r) => r.status === 'Menunggu Verifikasi').length;
-    const countBelum = allRows.filter((r) => r.status === 'Belum Lunas').length;
-    const countDiisi = uniqueWargaList.filter((w) => w.statusRumah === 'Diisi').length;
-    const countKosong = uniqueWargaList.filter((w) => w.statusRumah === 'Kosong').length;
-
-    return {
-      totalWarga: uniqueWargaList.length,
-      countDiisi,
-      countKosong,
-      totalTarget,
-      totalTerkumpul,
-      countLunas,
-      countPending,
-      countBelum,
-      persenLunas: totalTarget > 0 ? Math.round((totalTerkumpul / totalTarget) * 100) : 0,
-    };
-  }, [wargaList, tagihanList, selectedPeriode]);
-
-  // Saldo Kas Gang otomatis (Pemasukan Kas Gang dari semua tagihan Lunas - Total Pengeluaran)
-  const kasGangStats = useMemo(() => {
-    const pemasukan = tagihanList
-      .filter((t) => t.statusPembayaran === 'Lunas')
-      .reduce((sum, t) => sum + (t.rincian?.kasGang ?? TARIF.kasGang), 0);
-    const pengeluaran = pengeluaranList.reduce(
-      (sum, item) => sum + (Number(item.nominal) || 0),
-      0
-    );
-    return {
-      pemasukan,
-      pengeluaran,
-      saldoAkhir: pemasukan - pengeluaran,
-    };
-  }, [tagihanList, pengeluaranList]);
-
-  // Menu navigasi
+  // Menu Navigasi
   const menuItems = useMemo(() => {
     if (isAdmin) {
       return [
         { id: 'dashboard', label: 'Monitoring Iuran', icon: Home },
         { id: 'warga', label: 'Data Warga', icon: Users },
-        { id: 'reminder', label: 'Reminder Email (Pengurus)', icon: Mail },
+        { id: 'laporan', label: 'Laporan & Export Excel', icon: FileText },
+        { id: 'reminder', label: 'Reminder WhatsApp (Pengurus)', icon: MessageCircle },
       ];
     }
     return [
@@ -536,972 +337,1128 @@ export default function App() {
     ];
   }, [isAdmin]);
 
-  // Handlers
-  const handleFileRead = (e, onDone) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => onDone(file.name, reader.result);
-    reader.readAsDataURL(file);
-  };
+  // Statistik Rumah (Anti Double berdasarkan houseKey)
+  const houseStats = useMemo(() => {
+    const map = new Map();
+    wargaList.forEach((w) => {
+      const key = makeHouseKey(w.gang, w.noRumah);
+      if (!map.has(key)) {
+        map.set(key, w.hunian || 'Diisi');
+      } else if (w.hunian === 'Diisi') {
+        map.set(key, 'Diisi');
+      }
+    });
+    let diisi = 0;
+    let kosong = 0;
+    map.forEach((status) => {
+      if (status === 'Kosong') kosong++;
+      else diisi++;
+    });
+    return { totalRumah: map.size, diisi, kosong };
+  }, [wargaList]);
 
-  const handleRegisterWarga = (e) => {
-    e.preventDefault();
-    const cleanUsername = newWarga.username.trim().toLowerCase().replace(/\s+/g, '');
-    if (!cleanUsername || !newWarga.nama || !newWarga.email || !newWarga.noRumah) {
-      showToast('Mohon lengkapi Username, Nama, Email, dan No. Rumah.', 'error');
-      return;
-    }
-    if (wargaList.some((w) => (w.username || '').toLowerCase() === cleanUsername)) {
-      showToast(`Username "${cleanUsername}" sudah dipakai warga lain.`, 'error');
-      return;
-    }
+  // Saldo Kas Gang
+  const saldoKasGang = useMemo(() => {
+    const masuk = tagihanList
+      .filter((t) => t.statusPembayaran === 'Lunas')
+      .reduce((acc, t) => acc + Number(t.rincian?.kasGang || 0), 0);
+    const keluar = pengeluaranList.reduce((acc, p) => acc + Number(p.nominal || 0), 0);
+    return { masuk, keluar, saldo: masuk - keluar };
+  }, [tagihanList, pengeluaranList]);
 
-    const id = `w-${Date.now()}`;
-    const rumahKey = `${newWarga.gang}__${newWarga.noRumah.trim().toLowerCase()}`;
-    const existingHouseWarga = wargaList.find(
-      (w) => `${w.gang}__${w.noRumah.trim().toLowerCase()}` === rumahKey
+  // Laporan Bulanan (yang sudah Lunas) untuk Setoran RT
+  const laporanBulanan = useMemo(() => {
+    const targetTagihan = tagihanList.filter(
+      (t) => t.periode === selectedPeriode && t.statusPembayaran === 'Lunas'
     );
 
-    const wargaBaru = {
-      ...newWarga,
-      username: cleanUsername,
-      password: newWarga.password.trim() || '123456',
-      jabatan: isAdmin ? newWarga.jabatan || 'Warga' : 'Warga',
-      id,
-      linkedHouseKey: rumahKey,
-      createdAt: new Date().toISOString(),
+    let totalPendapatan = 0;
+    let totalSampah = 0;
+    let totalKeamanan = 0;
+    let totalKasRT = 0;
+    let totalRukem = 0;
+    let totalKasGang = 0;
+
+    const rows = targetTagihan.map((t, idx) => {
+      const warga = wargaList.find((w) => w.id === t.wargaId);
+      const sampah = Number(t.rincian?.sampah ?? 0);
+      const keamanan = Number(t.rincian?.keamanan ?? 0);
+      const kasRT = Number(t.rincian?.kasRT ?? 0);
+      const rukem = Number(t.rincian?.rukem ?? 0);
+      const kasGang = Number(t.rincian?.kasGang ?? 0);
+      const total = Number(t.total ?? sampah + keamanan + kasRT + rukem + kasGang);
+
+      totalPendapatan += total;
+      totalSampah += sampah;
+      totalKeamanan += keamanan;
+      totalKasRT += kasRT;
+      totalRukem += rukem;
+      totalKasGang += kasGang;
+
+      return {
+        no: idx + 1,
+        nama: warga?.nama || '-',
+        gang: warga?.gang || '-',
+        noRumah: warga?.noRumah || '-',
+        sampah,
+        keamanan,
+        kasRT,
+        rukem,
+        kasGang,
+        total,
+        status: t.statusPembayaran,
+      };
+    });
+
+    const totalTransferRT = totalSampah + totalKeamanan + totalKasRT + totalRukem;
+
+    return {
+      rows,
+      jumlahRumahLunas: targetTagihan.length,
+      totalPendapatan,
+      totalSampah,
+      totalKeamanan,
+      totalKasRT,
+      totalRukem,
+      totalKasGang,
+      totalTransferRT,
+    };
+  }, [tagihanList, wargaList, selectedPeriode]);
+
+  // ============================================================================
+  // HANDLERS AUTH
+  // ============================================================================
+  const handleLogin = (e) => {
+    e.preventDefault();
+    setLoginError('');
+    const uname = loginUsername.trim().toLowerCase();
+    const pwd = loginPassword.trim();
+
+    if ((uname === 'superadmin' || uname === 'admin') && pwd === '1234') {
+      setCurrentUser({ role: 'admin', nama: 'Super Admin' });
+      setActiveMenu('dashboard');
+      showToast('Selamat datang, Super Admin!');
+      return;
+    }
+
+    const found = wargaList.find(
+      (w) => w.username.toLowerCase() === uname && w.password === pwd
+    );
+    if (found) {
+      setCurrentUser({ role: 'warga', data: found });
+      setActiveMenu('dashboard');
+      showToast(`Selamat datang, ${found.nama}!`);
+      return;
+    }
+
+    setLoginError('Username atau password salah. Silakan coba lagi.');
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setLoginUsername('');
+    setLoginPassword('');
+    setLoginError('');
+    setActiveMenu('dashboard');
+  };
+
+  // ============================================================================
+  // HANDLERS WHATSAPP
+  // ============================================================================
+  const handleSendWhatsAppReminder = async (warga, tagihan) => {
+    const phone = formatPhoneWa(warga.noHp);
+    const log = {
+      id: `log-wa-${Date.now()}-${warga.id}`,
+      wargaId: warga.id,
+      nama: warga.nama,
+      noHp: warga.noHp || '-',
+      noRumah: `${warga.gang} ${warga.noRumah}`,
+      periode: tagihan.periode,
+      total: tagihan.total,
+      sentAt: new Date().toISOString(),
+      status: 'Reminder WhatsApp Dibuka',
+    };
+    setWaLogs((prev) => [log, ...prev]);
+    try {
+      await setDoc(doc(db, 'waLogs', log.id), log);
+    } catch (err) {
+      console.error('Gagal menyimpan log WA:', err);
+    }
+
+    if (!phone) {
+      showToast(`No. WA ${warga.nama} belum diisi.`, 'error');
+      return;
+    }
+
+    const pesan = `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${warga.nama}* (${warga.gang} ${warga.noRumah}),\n\nMengingatkan pembayaran Iuran Warga GCC 2 periode *${formatPeriodeLabel(tagihan.periode)}* sebesar *${formatRp(tagihan.total)}* saat ini berstatus *Belum Lunas*.\n\nPembayaran dapat ditransfer ke:\n*${REKENING_BENDAHARA.bank} ${REKENING_BENDAHARA.nomor}*\na.n. *${REKENING_BENDAHARA.atasNama}*\n(${REKENING_BENDAHARA.keterangan})\n\nTerima kasih atas kerjasamanya. 🙏`;
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(pesan)}`, '_blank', 'noopener,noreferrer');
+    showToast(`Membuka WhatsApp reminder untuk ${warga.nama}...`);
+  };
+
+  const handleSendWhatsAppThanks = async (warga, tagihan) => {
+    const phone = formatPhoneWa(warga.noHp);
+    const log = {
+      id: `log-wa-thx-${Date.now()}-${warga.id}`,
+      wargaId: warga.id,
+      nama: warga.nama,
+      noHp: warga.noHp || '-',
+      noRumah: `${warga.gang} ${warga.noRumah}`,
+      periode: tagihan.periode,
+      total: tagihan.total,
+      sentAt: new Date().toISOString(),
+      status: 'Terima Kasih WhatsApp Dibuka',
+    };
+    setWaLogs((prev) => [log, ...prev]);
+    try {
+      await setDoc(doc(db, 'waLogs', log.id), log);
+    } catch (err) {
+      console.error('Gagal menyimpan log WA terima kasih:', err);
+    }
+
+    if (!phone) {
+      showToast(`Pembayaran Lunas tercatat, namun No. WA ${warga.nama} belum diisi.`, 'error');
+      return;
+    }
+
+    const pesan = `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${warga.nama}* (${warga.gang} ${warga.noRumah}),\n\nTerima kasih, pembayaran Iuran Warga GCC 2 periode *${formatPeriodeLabel(tagihan.periode)}* sebesar *${formatRp(tagihan.total)}* telah kami terima dan berstatus *LUNAS*. 🙏\n\nSemoga berkah dan sehat selalu.`;
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(pesan)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  // ============================================================================
+  // HANDLERS WARGA (DAFTAR, UPDATE JABATAN, HAPUS)
+  // ============================================================================
+  const handleRegisterWarga = async (e) => {
+    e.preventDefault();
+    if (!regForm.nama || !regForm.username || !regForm.password || !regForm.noRumah) {
+      showToast('Lengkapi Nama, Username, Password, dan No. Rumah.', 'error');
+      return;
+    }
+
+    const newWarga = {
+      id: `w-${Date.now()}`,
+      nama: regForm.nama.trim(),
+      username: regForm.username.trim().toLowerCase(),
+      password: regForm.password,
+      gang: regForm.gang,
+      noRumah: regForm.noRumah.trim(),
+      noHp: regForm.noHp.trim(),
+      statusRumah: regForm.statusRumah,
+      hunian: regForm.hunian,
+      // Hanya Super Admin yang dapat menetapkan jabatan
+      jabatan: isAdmin ? regForm.jabatan : 'Warga',
     };
 
-    setWargaList((prev) => [wargaBaru, ...prev]);
+    const houseKey = makeHouseKey(newWarga.gang, newWarga.noRumah);
+    const sudahAdaTagihan = tagihanList.some(
+      (t) => t.houseKey === houseKey && t.periode === selectedPeriode
+    );
 
-    // Hanya buat tagihan baru jika No. Rumah tersebut belum punya tagihan di periode ini (mencegah dobel)
-    if (!existingHouseWarga) {
-      const isDiisi = wargaBaru.statusRumah === 'Diisi';
-      const tagihanBaru = {
-        id: `t-${id}-${selectedPeriode}`,
-        wargaId: id,
-        periode: selectedPeriode,
-        rincian: isDiisi
-          ? { ...TARIF }
-          : {
-              keamanan: TARIF.keamanan,
-              sampah: 0,
-              kasGang: TARIF.kasGang,
-              kasRT: 0,
-              rukem: 0,
-            },
-        total: isDiisi ? TOTAL_DIISI : TOTAL_KOSONG,
-        statusPembayaran: 'Belum Lunas',
-        metodeBayar: '',
-        tanggalBayar: '',
-        buktiTransfer: '',
-        catatan: '',
-      };
-      setTagihanList((prev) => [tagihanBaru, ...prev]);
+    setWargaList((prev) => [...prev, newWarga]);
+
+    try {
+      await setDoc(doc(db, 'warga', newWarga.id), newWarga);
+    } catch (err) {
+      console.error('Gagal menyimpan warga ke Firebase:', err);
+      showToast('Gagal menyimpan ke server, coba lagi.', 'error');
+      return;
     }
-    setNewWarga({
+
+    // Anti Data Double: hanya buat tagihan jika rumah ini belum punya tagihan di periode aktif
+    if (!sudahAdaTagihan) {
+      const newTagihan = {
+        id: `t-${Date.now()}`,
+        wargaId: newWarga.id,
+        houseKey,
+        periode: selectedPeriode,
+        rincian: { ...TARIF_DEFAULT },
+        total: TOTAL_TARIF,
+        statusPembayaran: 'Belum Lunas',
+        paidAt: null,
+        metode: '',
+      };
+      setTagihanList((prev) => [...prev, newTagihan]);
+      try {
+        await setDoc(doc(db, 'tagihan', newTagihan.id), newTagihan);
+      } catch (err) {
+        console.error('Gagal menyimpan tagihan ke Firebase:', err);
+      }
+    }
+
+    setShowRegisterModal(false);
+    setRegForm({
+      nama: '',
       username: '',
       password: '',
-      nama: '',
-      email: '',
-      noHp: '',
-      gang: 'Gang C10 Kecil',
+      gang: 'C10',
       noRumah: '',
-      statusRumah: 'Diisi',
-      statusKepemilikan: 'Pemilik',
+      noHp: '',
+      statusRumah: 'Pemilik',
+      hunian: 'Diisi',
       jabatan: 'Warga',
-      alamatTinggal: '',
-      fotoKK: '',
-      fotoKTP: '',
     });
-    setShowRegisterModal(false);
-    if (!isAdmin) {
-      setLoggedInWargaId(id);
-      setSelectedWargaId(id);
-      setActiveMenu('dashboard');
-      showToast(
-        existingHouseWarga
-          ? `Akun terhubung ke rumah ${wargaBaru.noRumah} tanpa tagihan ganda!`
-          : `Pendaftaran berhasil! Selamat datang, ${wargaBaru.nama}.`
-      );
-    } else {
-      showToast(
-        existingHouseWarga
-          ? `Akun ${wargaBaru.nama} (@${wargaBaru.username}) terhubung ke rumah ${wargaBaru.noRumah} (tidak dobel).`
-          : `Warga ${wargaBaru.nama} (@${wargaBaru.username}) berhasil didaftarkan!`
-      );
-    }
+
+    showToast(
+      sudahAdaTagihan
+        ? `Akun ${newWarga.nama} terdaftar dan terhubung ke tagihan ${newWarga.gang} ${newWarga.noRumah} (Anti Data Double).`
+        : `Warga ${newWarga.nama} berhasil didaftarkan!`
+    );
   };
 
-  const handleHapusWarga = (warga) => {
-    setWargaList((prev) => prev.filter((w) => w.id !== warga.id));
-    setTagihanList((prev) => prev.filter((t) => t.wargaId !== warga.id));
-    if (detailWargaModal?.id === warga.id) setDetailWargaModal(null);
-    if (selectedWargaId === warga.id) setSelectedWargaId('');
-    showToast(`Data warga ${warga.nama} (${warga.noRumah}) telah dihapus.`);
-  };
-
-  const handleUpdateJabatan = (wargaId, jabatanBaru) => {
+  const handleUpdateJabatan = async (wargaId, jabatanBaru) => {
+    if (!isAdmin) return;
     setWargaList((prev) =>
       prev.map((w) => (w.id === wargaId ? { ...w, jabatan: jabatanBaru } : w))
     );
-    setDetailWargaModal((prev) =>
-      prev && prev.id === wargaId ? { ...prev, jabatan: jabatanBaru } : prev
-    );
-    showToast(`Jabatan warga berhasil diperbarui menjadi "${jabatanBaru}".`);
+    if (detailWargaModal?.id === wargaId) {
+      setDetailWargaModal((prev) => ({ ...prev, jabatan: jabatanBaru }));
+    }
+    try {
+      await updateDoc(doc(db, 'warga', wargaId), { jabatan: jabatanBaru });
+      showToast(`Jabatan diperbarui menjadi ${jabatanBaru}.`);
+    } catch (err) {
+      console.error('Gagal memperbarui jabatan:', err);
+      showToast('Gagal memperbarui jabatan di server.', 'error');
+    }
   };
 
-  const handleAddPengeluaran = (e) => {
-    e.preventDefault();
-    const nominalNum = Number(newPengeluaran.nominal);
-    if (!newPengeluaran.keterangan.trim() || !nominalNum || nominalNum <= 0) {
-      showToast('Isi keterangan dan nominal pengeluaran dengan benar.', 'error');
-      return;
+  const handleConfirmDeleteWarga = async () => {
+    if (!deleteConfirmModal) return;
+    const targetId = deleteConfirmModal.id;
+    const targetName = deleteConfirmModal.nama;
+    const tagihanToDelete = tagihanList.filter((t) => t.wargaId === targetId);
+
+    setWargaList((prev) => prev.filter((w) => w.id !== targetId));
+    setTagihanList((prev) => prev.filter((t) => t.wargaId !== targetId));
+    setDeleteConfirmModal(null);
+    if (detailWargaModal?.id === targetId) setDetailWargaModal(null);
+
+    try {
+      await deleteDoc(doc(db, 'warga', targetId));
+      for (const t of tagihanToDelete) {
+        await deleteDoc(doc(db, 'tagihan', t.id));
+      }
+      showToast(`Data warga ${targetName} beserta tagihannya telah dihapus.`);
+    } catch (err) {
+      console.error('Gagal menghapus warga di Firebase:', err);
+      showToast('Gagal menghapus data di server.', 'error');
     }
-    if (!newPengeluaran.buktiNama) {
-      showToast('Wajib melampirkan bukti foto pengeluaran.', 'error');
-      return;
-    }
-    const item = {
-      id: `exp-${Date.now()}`,
-      tanggal: newPengeluaran.tanggal || new Date().toISOString().slice(0, 10),
-      keterangan: newPengeluaran.keterangan.trim(),
-      nominal: nominalNum,
-      buktiNama: newPengeluaran.buktiNama,
-      buktiDataUrl: newPengeluaran.buktiDataUrl,
-      createdAt: new Date().toISOString(),
+  };
+
+  // ============================================================================
+  // HANDLERS PEMBAYARAN & PENGELUARAN
+  // ============================================================================
+  const handleVerifikasiLunas = async (tagihan) => {
+    const updated = {
+      ...tagihan,
+      statusPembayaran: 'Lunas',
+      paidAt: new Date().toISOString(),
+      metode: tagihan.metode || 'Transfer BCA',
     };
-    setPengeluaranList((prev) => [item, ...prev]);
-    setNewPengeluaran({
-      tanggal: new Date().toISOString().slice(0, 10),
-      keterangan: '',
-      nominal: '',
-      buktiNama: '',
-      buktiDataUrl: '',
-    });
-    setPengeluaranModal(false);
-    showToast('Pengeluaran kas gang berhasil dicatat & saldo otomatis diperbarui!');
-  };
-
-  const handleVerifikasiPembayaran = (tagihanId, statusBaru = 'Lunas') => {
-    const targetTagihan = tagihanList.find((t) => t.id === tagihanId);
-    if (!targetTagihan) return;
-    const warga = wargaList.find((w) => w.id === targetTagihan.wargaId);
-
-    setTagihanList((prev) =>
-      prev.map((t) =>
-        t.id === tagihanId
-          ? {
-              ...t,
-              statusPembayaran: statusBaru,
-              tanggalBayar: t.tanggalBayar || new Date().toISOString(),
-            }
-          : t
-      )
-    );
-
-    if (statusBaru === 'Lunas' && warga) {
-      const log = {
-        id: `log-thx-${Date.now()}`,
-        wargaId: warga.id,
-        nama: warga.nama,
-        email: warga.email,
-        noRumah: warga.noRumah,
-        periode: targetTagihan.periode,
-        total: targetTagihan.total,
-        sentAt: new Date().toISOString(),
-        status: 'Email Terima Kasih Terkirim',
-      };
-      setEmailLogs((prev) => [log, ...prev]);
-      showToast(`Pembayaran ${warga.nama} dikonfirmasi Lunas & Email Terima Kasih terkirim!`);
+    setTagihanList((prev) => prev.map((t) => (t.id === tagihan.id ? updated : t)));
+    try {
+      await updateDoc(doc(db, 'tagihan', tagihan.id), {
+        statusPembayaran: updated.statusPembayaran,
+        paidAt: updated.paidAt,
+        metode: updated.metode,
+      });
+    } catch (err) {
+      console.error('Gagal verifikasi lunas:', err);
+    }
+    const warga = wargaList.find((w) => w.id === tagihan.wargaId);
+    if (warga) {
+      handleSendWhatsAppThanks(warga, updated);
+      showToast(`Pembayaran ${warga.nama} dikonfirmasi Lunas & WhatsApp Terima Kasih dibuka!`);
     }
   };
 
-  const handleSubmitPembayaran = (e) => {
+  const handleSubmitBayar = async (e) => {
     e.preventDefault();
     if (!bayarModal) return;
 
     const statusBaru = isAdmin ? 'Lunas' : 'Menunggu Verifikasi';
-    const exists = tagihanList.some((t) => t.id === bayarModal.id);
-
     const updatedRecord = {
       ...bayarModal,
       statusPembayaran: statusBaru,
-      metodeBayar,
-      catatan: catatanBayar,
-      buktiTransfer: buktiFileName || bayarModal.buktiTransfer || '',
-      buktiDataUrl: buktiDataUrl || bayarModal.buktiDataUrl || '',
-      tanggalBayar: new Date().toISOString(),
+      paidAt: new Date().toISOString(),
+      metode: payMetode,
     };
 
-    if (exists) {
-      setTagihanList((prev) =>
-        prev.map((t) => (t.id === bayarModal.id ? updatedRecord : t))
-      );
-    } else {
-      setTagihanList((prev) => [updatedRecord, ...prev]);
+    setTagihanList((prev) =>
+      prev.map((t) => (t.id === bayarModal.id ? updatedRecord : t))
+    );
+    try {
+      await updateDoc(doc(db, 'tagihan', bayarModal.id), {
+        statusPembayaran: statusBaru,
+        paidAt: updatedRecord.paidAt,
+        metode: payMetode,
+      });
+    } catch (err) {
+      console.error('Gagal update pembayaran:', err);
     }
 
     if (isAdmin) {
       const warga = wargaList.find((w) => w.id === bayarModal.wargaId);
-      if (warga) {
-        setEmailLogs((prev) => [
-          {
-            id: `log-thx-${Date.now()}`,
-            wargaId: warga.id,
-            nama: warga.nama,
-            email: warga.email,
-            noRumah: warga.noRumah,
-            periode: bayarModal.periode,
-            total: bayarModal.total,
-            sentAt: new Date().toISOString(),
-            status: 'Email Terima Kasih Terkirim',
-          },
-          ...prev,
-        ]);
-      }
-      showToast('Pembayaran dicatat Lunas & Email Terima Kasih terkirim!');
+      if (warga) handleSendWhatsAppThanks(warga, updatedRecord);
+      showToast('Pembayaran dicatat Lunas & WhatsApp Terima Kasih dibuka!');
     } else {
-      showToast('Bukti pembayaran terkirim! Menunggu verifikasi Pengurus.');
+      showToast('Konfirmasi pembayaran terkirim! Menunggu verifikasi Pengurus.');
     }
-
     setBayarModal(null);
-    setCatatanBayar('');
-    setBuktiFileName('');
-    setBuktiDataUrl('');
   };
 
-  const handleCopyRekening = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(REKENING_BENDAHARA.noRek.replace(/-/g, '')).catch(() => {});
+  const handleAddPengeluaran = async (e) => {
+    e.preventDefault();
+    if (!newPengeluaran.keterangan || !newPengeluaran.nominal) return;
+    const item = {
+      id: `p-${Date.now()}`,
+      tanggal: newPengeluaran.tanggal,
+      keterangan: newPengeluaran.keterangan,
+      nominal: Number(newPengeluaran.nominal),
+      periode: selectedPeriode,
+    };
+    setPengeluaranList((prev) => [item, ...prev]);
+    try {
+      await setDoc(doc(db, 'pengeluaran', item.id), item);
+      showToast('Pengeluaran kas gang berhasil dicatat.');
+    } catch (err) {
+      console.error('Gagal menyimpan pengeluaran:', err);
+      showToast('Gagal menyimpan pengeluaran ke server.', 'error');
     }
-    showToast(`No. Rekening ${REKENING_BENDAHARA.bank} disalin!`);
+    setNewPengeluaran({ tanggal: '2026-12-26', keterangan: '', nominal: '' });
+    setPengeluaranModal(false);
   };
 
-  // Kirim Reminder Tagihan langsung via WhatsApp (wa.me)
-  const handleSendWhatsApp = (warga, tagihan) => {
-    const phone = formatPhoneWa(warga.noHp);
-    if (!phone) {
-      showToast(`Nomor HP/WA ${warga.nama} belum diisi di data warga.`, 'error');
-      return;
-    }
-    const pesan = `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${warga.nama}* (${warga.gang} ${warga.noRumah}),\n\nMengingatkan tagihan Iuran Warga GCC 2 periode *${formatPeriodeLabel(tagihan.periode)}* sebesar *${formatRp(tagihan.total)}* (jatuh tempo tanggal 10).\n\nPembayaran dapat ditransfer ke:\n*${REKENING_BENDAHARA.bank} ${REKENING_BENDAHARA.noRek}*\na.n. ${REKENING_BENDAHARA.atasNama}\nKeterangan: ${REKENING_BENDAHARA.catatan}\n\nTerima kasih atas kerja samanya. 🙏`;
-    const url = `https://wa.me/${phone}?text=${encodeURIComponent(pesan)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-    setEmailLogs((prev) => [
-      {
-        id: `log-wa-${Date.now()}-${warga.id}`,
-        wargaId: warga.id,
-        nama: warga.nama,
-        email: warga.noHp || warga.email,
-        noRumah: warga.noRumah,
-        periode: tagihan.periode,
-        total: tagihan.total,
-        sentAt: new Date().toISOString(),
-        status: 'Reminder WhatsApp Dibuka',
-      },
-      ...prev,
-    ]);
-    showToast(`Membuka WhatsApp untuk ${warga.nama}...`);
+  const handleExportExcel = () => {
+    const loadXLSX = () =>
+      new Promise((resolve, reject) => {
+        if (window.XLSX) {
+          resolve(window.XLSX);
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+        script.onload = () => resolve(window.XLSX);
+        script.onerror = () => reject(new Error('Gagal memuat library Excel (.xlsx)'));
+        document.head.appendChild(script);
+      });
+
+    loadXLSX()
+      .then((XLSX) => {
+        const wsData = [
+          [
+            'No',
+            'Nama Warga',
+            'Gang',
+            'No. Rumah',
+            'Sampah',
+            'Keamanan',
+            'Kas RT',
+            'Rukem',
+            'Kas Gang',
+            'Total Iuran',
+            'Status',
+          ],
+          ...laporanBulanan.rows.map((r) => [
+            r.no,
+            r.nama,
+            r.gang,
+            r.noRumah,
+            r.sampah,
+            r.keamanan,
+            r.kasRT,
+            r.rukem,
+            r.kasGang,
+            r.total,
+            r.status,
+          ]),
+          [],
+          ['', 'RINGKASAN LAPORAN BULANAN', formatPeriodeLabel(selectedPeriode)],
+          ['', 'Total Pendapatan Iuran (Lunas)', laporanBulanan.totalPendapatan],
+          ['', 'Total Sampah (Transfer RT)', laporanBulanan.totalSampah],
+          ['', 'Total Keamanan (Transfer RT)', laporanBulanan.totalKeamanan],
+          ['', 'Total Kas RT (Transfer RT)', laporanBulanan.totalKasRT],
+          ['', 'Total Rukem (Transfer RT)', laporanBulanan.totalRukem],
+          ['', 'TOTAL TRANSFER KE BENDAHARA RT', laporanBulanan.totalTransferRT],
+          ['', 'Sisa Kas Gang (Dipegang Gang)', laporanBulanan.totalKasGang],
+        ];
+
+        const ws = XLSX.utils.aoa_to_sheet(wsData);
+        ws['!cols'] = [
+          { wch: 5 },
+          { wch: 24 },
+          { wch: 8 },
+          { wch: 12 },
+          { wch: 12 },
+          { wch: 12 },
+          { wch: 12 },
+          { wch: 12 },
+          { wch: 12 },
+          { wch: 14 },
+          { wch: 14 },
+        ];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Laporan Iuran');
+        XLSX.writeFile(wb, `Laporan_Iuran_GCC2_${selectedPeriode}.xlsx`);
+        showToast(
+          `Laporan periode ${formatPeriodeLabel(selectedPeriode)} berhasil diexport ke Excel (.xlsx)!`
+        );
+      })
+      .catch((err) => {
+        console.error('Export Excel error:', err);
+        showToast('Gagal mengunduh file Excel (.xlsx). Pastikan koneksi internet aktif.', 'error');
+      });
   };
 
-  const handleSendReminders = () => {
-    if (!emailModal || !emailModal.recipients?.length) return;
-    const now = new Date().toISOString();
-    const newLogs = emailModal.recipients.map(({ warga, tagihan }) => ({
-      id: `log-rem-${Date.now()}-${warga.id}`,
-      wargaId: warga.id,
-      nama: warga.nama,
-      email: warga.email,
-      noRumah: warga.noRumah,
-      periode: tagihan.periode,
-      total: tagihan.total,
-      sentAt: now,
-      status: 'Reminder Email Terkirim',
-    }));
-    setEmailLogs((prev) => [...newLogs, ...prev]);
-    setEmailModal(null);
-    showToast(`Reminder berhasil dicatat untuk ${newLogs.length} warga!`);
+  // Helper Badge Jabatan
+  const renderJabatanBadge = (jabatan) => {
+    if (!jabatan || jabatan === 'Warga') return null;
+    const isRT = jabatan === 'Pengurus RT';
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+          isRT ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-800'
+        }`}
+      >
+        <Shield className="w-2.5 h-2.5" />
+        {jabatan}
+      </span>
+    );
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex">
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-sm font-medium transition-all ${
-            toast.type === 'error'
-              ? 'bg-rose-600 text-white'
-              : 'bg-emerald-700 text-white'
-          }`}
-        >
-          {toast.type === 'error' ? (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
-      {/* Sidebar Desktop */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-gradient-to-b from-emerald-900 to-teal-900 text-white shrink-0">
-        <div className="p-5 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
-              <Building2 className="w-5 h-5 text-emerald-200" />
+  // ============================================================================
+  // HALAMAN LOGIN (SATU PINTU)
+  // ============================================================================
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-lg p-7 sm:p-8">
+          <div className="flex flex-col items-center text-center mb-6">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md mb-3">
+              <Building2 className="w-7 h-7" />
             </div>
+            <h1 className="text-xl font-bold text-slate-900">Sistem Iuran Warga</h1>
+            <p className="text-xs text-slate-500 mt-1">
+              GCC 2 Blok C (Gang C10 & C11)
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <h1 className="font-bold text-sm leading-tight">Iuran Warga GCC 2</h1>
-              <p className="text-[11px] text-emerald-200">Blok C • Gang C10 & C11</p>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Username
+              </label>
+              <input
+                type="text"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                placeholder="Masukkan username Anda"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                required
+              />
             </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Password
+              </label>
+              <input
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Masukkan password"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                required
+              />
+            </div>
+
+            {loginError && (
+              <div className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition"
+            >
+              Masuk
+            </button>
+          </form>
+
+          <div className="mt-5 pt-5 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-500 mb-2">Belum punya akun warga?</p>
+            <button
+              onClick={() => setShowRegisterModal(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+            >
+              <UserPlus className="w-4 h-4" />
+              Daftar Akun Warga Baru
+            </button>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        {/* Modal Daftar Warga Baru dari halaman Login */}
+        {showRegisterModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+                <h3 className="font-bold text-slate-900 text-sm">Daftar Akun Warga Baru</h3>
+                <button onClick={() => setShowRegisterModal(false)} className="text-slate-400 hover:text-slate-600">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <form onSubmit={handleRegisterWarga} className="p-5 space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+                  <input
+                    type="text"
+                    required
+                    value={regForm.nama}
+                    onChange={(e) => setRegForm({ ...regForm, nama: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Username</label>
+                    <input
+                      type="text"
+                      required
+                      value={regForm.username}
+                      onChange={(e) => setRegForm({ ...regForm, username: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Password</label>
+                    <input
+                      type="password"
+                      required
+                      value={regForm.password}
+                      onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Gang</label>
+                    <select
+                      value={regForm.gang}
+                      onChange={(e) => setRegForm({ ...regForm, gang: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                    >
+                      <option value="C10">C10</option>
+                      <option value="C11">C11</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">No. Rumah</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="No. 05"
+                      value={regForm.noRumah}
+                      onChange={(e) => setRegForm({ ...regForm, noRumah: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">No. WhatsApp</label>
+                  <input
+                    type="text"
+                    placeholder="0812xxxxxxxx"
+                    value={regForm.noHp}
+                    onChange={(e) => setRegForm({ ...regForm, noHp: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Status Rumah</label>
+                    <select
+                      value={regForm.statusRumah}
+                      onChange={(e) => setRegForm({ ...regForm, statusRumah: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                    >
+                      <option value="Pemilik">Pemilik</option>
+                      <option value="Penyewa">Penyewa</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Kondisi Hunian</label>
+                    <select
+                      value={regForm.hunian}
+                      onChange={(e) => setRegForm({ ...regForm, hunian: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                    >
+                      <option value="Diisi">Diisi</option>
+                      <option value="Kosong">Kosong</option>
+                    </select>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold mt-2"
+                >
+                  Daftar Sekarang
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Filter Monitoring Tagihan
+  const filteredTagihan = tagihanList.filter((t) => {
+    if (t.periode !== selectedPeriode) return false;
+    if (!isAdmin) {
+      const myHouse = makeHouseKey(currentUser.data.gang, currentUser.data.noRumah);
+      return t.houseKey === myHouse;
+    }
+    const warga = wargaList.find((w) => w.id === t.wargaId);
+    const q = searchQuery.toLowerCase();
+    return (
+      !q ||
+      warga?.nama.toLowerCase().includes(q) ||
+      warga?.noRumah.toLowerCase().includes(q) ||
+      warga?.gang.toLowerCase().includes(q)
+    );
+  });
+
+  // ============================================================================
+  // DASHBOARD UTAMA (ADMIN & WARGA)
+  // ============================================================================
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
+      {/* Sidebar */}
+      <aside className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col">
+        <div className="p-5 border-b border-slate-100 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="font-bold text-slate-900 text-sm leading-tight">Iuran GCC 2</h2>
+            <p className="text-[11px] text-slate-500">
+              {isAdmin ? 'Panel Pengurus' : 'Portal Warga'}
+            </p>
+          </div>
+        </div>
+
+        <nav className="p-3 space-y-1 flex-1">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const active = activeMenu === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  if (item.id === 'reminder') {
-                    requirePengurus(() => setActiveMenu('reminder'));
-                  } else {
-                    setActiveMenu(item.id);
-                  }
-                }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                onClick={() => setActiveMenu(item.id)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
                   active
-                    ? 'bg-white text-emerald-900 shadow-sm'
-                    : 'text-emerald-100 hover:bg-white/10'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10">
-          <div className="bg-white/10 rounded-xl p-3 mb-3">
-            <div className="text-xs font-semibold text-white truncate">
-              {isAdmin ? 'Super Admin (Pengurus)' : currentWarga?.nama || 'Belum Login'}
-            </div>
-            <div className="text-[11px] text-emerald-200 truncate">
-              {isAdmin
-                ? 'Akses penuh monitoring & verifikasi'
-                : currentWarga
-                ? `@${currentWarga.username || '-'} • ${currentWarga.noRumah}`
-                : 'Silakan login dengan username'}
-            </div>
-          </div>
-          {isAdmin ? (
-            <div className="space-y-2">
-              <button
-                onClick={() => setShowRegisterModal(true)}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-semibold transition shadow-sm"
-              >
-                <Plus className="w-4 h-4" /> Daftar Warga Baru
-              </button>
-              <button
-                onClick={handleWargaLogout}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
-              >
-                Keluar (Logout)
-              </button>
-            </div>
-          ) : (
-            currentWarga && (
-              <button
-                onClick={handleWargaLogout}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
-              >
-                Keluar (Logout)
-              </button>
-            )
-          )}
+        <div className="p-3 border-t border-slate-100">
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Keluar</span>
+          </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Header */}
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-          <div className="px-4 lg:px-6 h-16 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setMobileMenuOpen((v) => !v)}
-                className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-              <div>
-                <h2 className="font-bold text-slate-900 text-sm sm:text-base leading-tight">
-                  {isAdmin ? 'Dashboard Monitoring Iuran' : 'Portal Iuran Warga'}
-                </h2>
-                <p className="text-[11px] text-slate-500 hidden sm:block">
-                  Terbit tgl 1 • Jatuh tempo tgl 10 setiap bulan
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {(isAdmin || currentWarga) && (
-                <button
-                  onClick={handleWargaLogout}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
-                >
-                  Keluar
-                </button>
-              )}
-            </div>
+      <main className="flex-1 flex flex-col min-w-0">
+        {/* Header */}
+        <header className="bg-white border-b border-slate-200 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="font-bold text-slate-900 text-base">
+              {menuItems.find((m) => m.id === activeMenu)?.label}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Halo, <span className="font-semibold text-slate-700">{isAdmin ? 'Super Admin' : currentUser.data.nama}</span>
+            </p>
           </div>
-
-          {/* Mobile Drawer Menu */}
-          {mobileMenuOpen && (
-            <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
-              {menuItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      if (item.id === 'reminder') {
-                        requirePengurus(() => {
-                          setActiveMenu('reminder');
-                          setMobileMenuOpen(false);
-                        });
-                      } else {
-                        setActiveMenu(item.id);
-                        setMobileMenuOpen(false);
-                      }
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium ${
-                      activeMenu === item.id
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {item.label}
-                  </button>
-                );
-              })}
-              {isAdmin && (
-                <>
-                  <button
-                    onClick={() => {
-                      setShowRegisterModal(true);
-                      setMobileMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm bg-emerald-600 text-white font-semibold"
-                  >
-                    <Plus className="w-4 h-4" /> Daftar Warga Baru
-                  </button>
-                  <button
-                    onClick={() => {
-                      handleWargaLogout();
-                      setMobileMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm bg-slate-100 text-slate-700 font-semibold"
-                  >
-                    Keluar (Logout)
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedPeriode}
+              onChange={(e) => setSelectedPeriode(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium bg-white"
+            >
+              <option value="2026-12">Desember 2026</option>
+              <option value="2026-11">November 2026</option>
+              <option value="2027-01">Januari 2027</option>
+            </select>
+          </div>
         </header>
 
-        {/* Page Body */}
-        <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto space-y-6">
-          {/* ===================== MODE MONITORING / PENGURUS ===================== */}
+        <div className="p-5 space-y-5 flex-1">
+          {/* ADMIN: MONITORING IURAN */}
           {isAdmin && activeMenu === 'dashboard' && (
-            <>
+            <div className="space-y-4">
               {/* Kartu Statistik */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Total Warga Terdaftar</span>
-                    <Users className="w-4 h-4 text-emerald-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-slate-900">
-                    {stats.totalWarga} Rumah
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    <span className="font-semibold text-emerald-700">{stats.countDiisi} Dihuni</span>
-                    {' • '}
-                    <span className="font-semibold text-slate-600">{stats.countKosong} Kosong</span>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Dana Terkumpul ({formatPeriodeLabel(selectedPeriode)})</span>
-                    <CreditCard className="w-4 h-4 text-emerald-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-emerald-700">
-                    {formatRp(stats.totalTerkumpul)}
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    Dari target {formatRp(stats.totalTarget)} ({stats.persenLunas}%)
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Lunas / Menunggu</span>
-                    <CheckCircle2 className="w-4 h-4 text-teal-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-slate-900">
-                    {stats.countLunas}{' '}
-                    <span className="text-sm font-semibold text-amber-600">
-                      / {stats.countPending} pending
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                  <p className="text-xs font-medium text-slate-500">Total Warga Terdaftar</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{houseStats.totalRumah} Rumah</p>
+                  <div className="flex items-center gap-3 mt-2 text-xs font-medium">
+                    <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                      Dihuni: {houseStats.diisi}
+                    </span>
+                    <span className="text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">
+                      Kosong: {houseStats.kosong}
                     </span>
                   </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    Segera konfirmasi bukti transfer
-                  </div>
                 </div>
 
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Belum Lunas</span>
-                    <Clock className="w-4 h-4 text-rose-500" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-rose-600">
-                    {stats.countBelum} Rumah
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    Jatuh tempo tgl 10
-                  </div>
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                  <p className="text-xs font-medium text-slate-500">Total Pendapatan (Lunas)</p>
+                  <p className="text-2xl font-bold text-emerald-700 mt-1">
+                    {formatRp(laporanBulanan.totalPendapatan)}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-2">
+                    {laporanBulanan.jumlahRumahLunas} Rumah sudah lunas
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                  <p className="text-xs font-medium text-slate-500">Saldo Kas Gang</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">
+                    {formatRp(saldoKasGang.saldo)}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-2">
+                    Masuk {formatRp(saldoKasGang.masuk)} • Keluar {formatRp(saldoKasGang.keluar)}
+                  </p>
                 </div>
               </div>
 
-              {/* Ringkasan Saldo Akhir Kas Gang & Input Pengeluaran Pengurus */}
-              <div className="bg-gradient-to-r from-teal-900 to-emerald-800 text-white rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <div className="text-xs text-emerald-200 font-medium">
-                    Sisa Saldo Akhir Kas Gang (Otomatis)
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-bold mt-1">
-                    {formatRp(kasGangStats.saldoAkhir)}
-                  </div>
-                  <div className="mt-1 text-[11px] text-emerald-100 flex flex-wrap gap-3">
-                    <span>Pemasukan Kas Gang: +{formatRp(kasGangStats.pemasukan)}</span>
-                    <span>Pengeluaran: -{formatRp(kasGangStats.pengeluaran)}</span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => requirePengurus(() => setPengeluaranModal(true))}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-bold shadow-sm transition"
-                  >
-                    <Plus className="w-4 h-4" /> Input Pengeluaran Kas Gang
-                  </button>
-                </div>
-              </div>
-
-              {/* Filter & Aksi Massal */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              {/* Search & Tabel Monitoring */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-xs">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                     <input
                       type="text"
-                      placeholder="Cari nama, rumah, email..."
+                      placeholder="Cari nama atau no. rumah..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 w-52"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
                     />
                   </div>
-
-                  <input
-                    type="month"
-                    value={selectedPeriode}
-                    onChange={(e) => {
-                      setSelectedPeriode(e.target.value);
-                      ensureTagihanForPeriode(e.target.value);
-                    }}
-                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-
-                  <select
-                    value={filterGang}
-                    onChange={(e) => setFilterGang(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="Semua">Semua Gang</option>
-                    <option value="Gang C10 Kecil">Gang C10 Kecil</option>
-                    <option value="Gang C11 Besar">Gang C11 Besar</option>
-                  </select>
-
-                  <select
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="Semua">Semua Status</option>
-                    <option value="Lunas">Lunas</option>
-                    <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-                    <option value="Belum Lunas">Belum Lunas</option>
-                  </select>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() =>
-                      requirePengurus(() => {
-                        const unpaid = rowsPeriode.filter(
-                          (r) => r.tagihan.statusPembayaran !== 'Lunas'
-                        );
-                        if (unpaid.length === 0) {
-                          showToast('Semua warga pada filter ini sudah Lunas!');
-                          return;
-                        }
-                        setEmailModal({ mode: 'bulk', recipients: unpaid });
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm transition"
-                  >
-                    <Send className="w-3.5 h-3.5" /> Kirim Reminder Massal
-                  </button>
-                </div>
-              </div>
-
-              {/* Tabel Monitoring Iuran */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider">
-                      <tr>
-                        <th className="py-3.5 px-4 font-semibold">Warga & Rumah</th>
-                        <th className="py-3.5 px-4 font-semibold">Status Hunian</th>
-                        <th className="py-3.5 px-4 font-semibold">Total Iuran</th>
-                        <th className="py-3.5 px-4 font-semibold">Status</th>
-                        <th className="py-3.5 px-4 font-semibold text-right">Aksi</th>
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="py-3 px-4 font-semibold">Warga</th>
+                        <th className="py-3 px-4 font-semibold">Rumah</th>
+                        <th className="py-3 px-4 font-semibold">Total Iuran</th>
+                        <th className="py-3 px-4 font-semibold">Status & Reminder</th>
+                        <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {rowsPeriode.map(({ warga, tagihan }) => (
-                        <tr key={warga.id} className="hover:bg-slate-50/70 transition">
-                          <td className="py-3.5 px-4">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-slate-900">{warga.nama}</span>
-                              {warga.jabatan && warga.jabatan !== 'Warga' && (
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    warga.jabatan === 'Ketua Gang'
-                                      ? 'bg-indigo-100 text-indigo-800'
-                                      : 'bg-purple-100 text-purple-800'
-                                  }`}
-                                >
-                                  {warga.jabatan}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {warga.gang} • {warga.noRumah} • {warga.email}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span
-                              className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                                warga.statusRumah === 'Diisi'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {warga.statusRumah}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 font-bold text-slate-900">
-                            {formatRp(tagihan.total)}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                                  tagihan.statusPembayaran === 'Lunas'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : tagihan.statusPembayaran === 'Menunggu Verifikasi'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-rose-100 text-rose-700'
-                                }`}
-                              >
-                                {tagihan.statusPembayaran}
-                              </span>
-                              {tagihan.statusPembayaran === 'Belum Lunas' && (
-                                <>
-                                  <button
-                                    onClick={() =>
-                                      requirePengurus(() =>
-                                        handleSendWhatsApp(warga, tagihan)
-                                      )
-                                    }
-                                    title="Kirim Reminder via WhatsApp"
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-semibold transition"
-                                  >
-                                    <MessageCircle className="w-3 h-3" /> WA
-                                  </button>
-                                  <button
-                                    onClick={() =>
-                                      requirePengurus(() =>
-                                        setEmailModal({
-                                          mode: 'single',
-                                          recipients: [{ warga, tagihan }],
-                                        })
-                                      )
-                                    }
-                                    title="Kirim Reminder Email"
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-semibold transition"
-                                  >
-                                    <Send className="w-3 h-3" /> Email
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                onClick={() => setDetailWargaModal(warga)}
-                                title="Detail Warga & Dokumen KK/KTP"
-                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() =>
-                                  requirePengurus(() => handleHapusWarga(warga))
-                                }
-                                title="Hapus Warga (Sudah tidak menempati)"
-                                className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-
-                              {tagihan.statusPembayaran !== 'Lunas' ? (
-                                <>
-                                  {tagihan.statusPembayaran === 'Menunggu Verifikasi' ? (
+                      {filteredTagihan.map((t) => {
+                        const warga = wargaList.find((w) => w.id === t.wargaId);
+                        if (!warga) return null;
+                        return (
+                          <tr key={t.id} className="hover:bg-slate-50/60">
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                                <span>{warga.nama}</span>
+                                {renderJabatanBadge(warga.jabatan)}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{warga.statusRumah}</div>
+                            </td>
+                            <td className="py-3 px-4 text-slate-700">
+                              {warga.gang} {warga.noRumah}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-slate-900">
+                              {formatRp(t.total)}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {t.statusPembayaran === 'Lunas' && (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Lunas
+                                  </span>
+                                )}
+                                {t.statusPembayaran === 'Menunggu Verifikasi' && (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                                    <Clock className="w-3.5 h-3.5" /> Menunggu Verifikasi
+                                  </span>
+                                )}
+                                {t.statusPembayaran === 'Belum Lunas' && (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 font-semibold">
+                                      <AlertCircle className="w-3.5 h-3.5" /> Belum Lunas
+                                    </span>
                                     <button
-                                      onClick={() =>
-                                        requirePengurus(() =>
-                                          handleVerifikasiPembayaran(tagihan.id, 'Lunas')
-                                        )
-                                      }
-                                      title="Konfirmasi Lunas & Kirim Email Terima Kasih (Pengurus)"
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                                      onClick={() => handleSendWhatsAppReminder(warga, t)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition"
+                                      title="Kirim Reminder WhatsApp"
                                     >
-                                      <Check className="w-3.5 h-3.5" /> Konfirmasi & Email
+                                      <MessageCircle className="w-3.5 h-3.5" /> WA
                                     </button>
-                                  ) : (
-                                    <button
-                                      onClick={() => {
-                                        setBayarModal(tagihan);
-                                        setMetodeBayar('Transfer BCA');
-                                      }}
-                                      title="Catat Lunas"
-                                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                                    >
-                                      Bayar
-                                    </button>
-                                  )}
-                                </>
-                              ) : (
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                {t.statusPembayaran === 'Menunggu Verifikasi' && (
+                                  <button
+                                    onClick={() => handleVerifikasiLunas(t)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                                  >
+                                    Konfirmasi & WA
+                                  </button>
+                                )}
+                                {t.statusPembayaran === 'Belum Lunas' && (
+                                  <button
+                                    onClick={() => setBayarModal(t)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold"
+                                  >
+                                    Catat Lunas
+                                  </button>
+                                )}
+                                {t.statusPembayaran === 'Lunas' && (
+                                  <button
+                                    onClick={() => setKuitansiModal({ tagihan: t, warga })}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-700"
+                                  >
+                                    Kuitansi
+                                  </button>
+                                )}
                                 <button
-                                  onClick={() => setKuitansiModal({ warga, tagihan })}
-                                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                                  onClick={() => setDeleteConfirmModal(warga)}
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                                  title="Hapus Warga"
                                 >
-                                  Kuitansi
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {rowsPeriode.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-10 text-center text-slate-500">
-                            Tidak ada data warga yang cocok dengan filter.
-                          </td>
-                        </tr>
-                      )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
-            </>
+            </div>
           )}
 
-          {/* Data Warga View */}
+          {/* ADMIN: DATA WARGA */}
           {isAdmin && activeMenu === 'warga' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-slate-900">Direktori Warga & Dokumen</h3>
+                <h3 className="font-bold text-slate-900 text-sm">Daftar Warga Terdaftar</h3>
                 <button
                   onClick={() => setShowRegisterModal(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                 >
-                  <Plus className="w-4 h-4" /> Daftar Warga Baru
+                  <Plus className="w-4 h-4" /> Tambah Warga
                 </button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {wargaList.map((w) => (
-                  <div
-                    key={w.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between"
-                  >
+                  <div key={w.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3">
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h4 className="font-bold text-slate-900">{w.nama}</h4>
-                            {w.jabatan && w.jabatan !== 'Warga' && (
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  w.jabatan === 'Ketua Gang'
-                                    ? 'bg-indigo-100 text-indigo-800'
-                                    : 'bg-purple-100 text-purple-800'
-                                }`}
-                              >
-                                {w.jabatan}
-                              </span>
-                            )}
+                          <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5 flex-wrap">
+                            <span>{w.nama}</span>
+                            {renderJabatanBadge(w.jabatan)}
                           </div>
-                          <p className="text-xs text-emerald-700 font-medium">
-                            {w.gang} • {w.noRumah}
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {w.gang} {w.noRumah} • {w.statusRumah} ({w.hunian})
                           </p>
                         </div>
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                            w.statusRumah === 'Diisi'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {w.statusRumah}
-                        </span>
-                      </div>
-                      <div className="mt-3 space-y-1 text-xs text-slate-600">
-                        <p>Status: <strong>{w.statusKepemilikan || 'Pemilik'}</strong></p>
-                        <p>Email: {w.email}</p>
-                        <p>HP: {w.noHp || '-'}</p>
-                        <p className="line-clamp-2">Alamat: {w.alamatTinggal || '-'}</p>
-                      </div>
-                    </div>
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <span className="text-slate-500">
-                        KK: {w.fotoKK ? '✓' : '—'} • KTP: {w.fotoKTP ? '✓' : '—'}
-                      </span>
-                      <div className="flex items-center gap-3">
                         <button
-                          onClick={() => setDetailWargaModal(w)}
-                          className="text-emerald-700 font-semibold hover:underline"
+                          onClick={() => setDeleteConfirmModal(w)}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                          title="Hapus Warga"
                         >
-                          Lihat Detail
-                        </button>
-                        <button
-                          onClick={() =>
-                            requirePengurus(() => handleHapusWarga(w))
-                          }
-                          className="text-rose-600 font-semibold hover:underline"
-                        >
-                          Hapus
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
+                      <p className="text-xs text-slate-600 mt-2">WA: {w.noHp || '-'}</p>
                     </div>
+                    <button
+                      onClick={() => setDetailWargaModal(w)}
+                      className="w-full py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                    >
+                      Detail & Atur Jabatan
+                    </button>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Reminder Email Log View (Khusus Pengurus) */}
+          {/* ADMIN: LAPORAN & EXPORT EXCEL */}
+          {isAdmin && activeMenu === 'laporan' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">
+                    Laporan Bulanan & Setoran Bendahara RT
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Periode: <span className="font-semibold text-slate-700">{formatPeriodeLabel(selectedPeriode)}</span> • {laporanBulanan.jumlahRumahLunas} Rumah Lunas
+                  </p>
+                </div>
+                <button
+                  onClick={handleExportExcel}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
+                >
+                  <Download className="w-4 h-4" />
+                  Export ke Excel (.XLSX)
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+                    Total Pendapatan (Lunas)
+                  </p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">
+                    {formatRp(laporanBulanan.totalPendapatan)}
+                  </p>
+                  <p className="text-xs text-emerald-700 mt-2 font-medium">
+                    Sisa Kas Gang (ditahan di Gang): {formatRp(laporanBulanan.totalKasGang)}
+                  </p>
+                </div>
+
+                <div className="bg-emerald-50 rounded-2xl border border-emerald-200 shadow-sm p-5">
+                  <p className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">
+                    Total Harus Ditransfer ke Bendahara RT
+                  </p>
+                  <p className="text-2xl font-bold text-emerald-900 mt-1">
+                    {formatRp(laporanBulanan.totalTransferRT)}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 mt-3 text-xs text-emerald-900">
+                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
+                      <span>Sampah</span>
+                      <span className="font-semibold">{formatRp(laporanBulanan.totalSampah)}</span>
+                    </div>
+                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
+                      <span>Keamanan</span>
+                      <span className="font-semibold">{formatRp(laporanBulanan.totalKeamanan)}</span>
+                    </div>
+                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
+                      <span>Kas RT</span>
+                      <span className="font-semibold">{formatRp(laporanBulanan.totalKasRT)}</span>
+                    </div>
+                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
+                      <span>Rukem</span>
+                      <span className="font-semibold">{formatRp(laporanBulanan.totalRukem)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="py-3 px-4 font-semibold">No</th>
+                        <th className="py-3 px-4 font-semibold">Warga</th>
+                        <th className="py-3 px-4 font-semibold">Rumah</th>
+                        <th className="py-3 px-4 font-semibold text-right">Sampah</th>
+                        <th className="py-3 px-4 font-semibold text-right">Keamanan</th>
+                        <th className="py-3 px-4 font-semibold text-right">Kas RT</th>
+                        <th className="py-3 px-4 font-semibold text-right">Rukem</th>
+                        <th className="py-3 px-4 font-semibold text-right">Kas Gang</th>
+                        <th className="py-3 px-4 font-semibold text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {laporanBulanan.rows.map((r) => (
+                        <tr key={r.no} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-4 text-slate-500">{r.no}</td>
+                          <td className="py-2.5 px-4 font-medium text-slate-800">{r.nama}</td>
+                          <td className="py-2.5 px-4 text-slate-600">{r.gang} {r.noRumah}</td>
+                          <td className="py-2.5 px-4 text-right">{formatRp(r.sampah)}</td>
+                          <td className="py-2.5 px-4 text-right">{formatRp(r.keamanan)}</td>
+                          <td className="py-2.5 px-4 text-right">{formatRp(r.kasRT)}</td>
+                          <td className="py-2.5 px-4 text-right">{formatRp(r.rukem)}</td>
+                          <td className="py-2.5 px-4 text-right text-slate-500">{formatRp(r.kasGang)}</td>
+                          <td className="py-2.5 px-4 text-right font-semibold text-emerald-700">{formatRp(r.total)}</td>
+                        </tr>
+                      ))}
+                      {laporanBulanan.rows.length === 0 && (
+                        <tr>
+                          <td colSpan={9} className="py-10 text-center text-slate-500">
+                            Belum ada pembayaran lunas untuk periode {formatPeriodeLabel(selectedPeriode)}.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ADMIN: LOG WHATSAPP */}
           {isAdmin && activeMenu === 'reminder' && (
             <div className="space-y-4">
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
-                    <Unlock className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-amber-900 text-sm">
-                      Panel Reminder & Log Email (Pengurus)
-                    </h3>
-                    <p className="text-xs text-amber-800">
-                      Riwayat pengiriman pengingat tagihan & email terima kasih otomatis.
-                    </p>
-                  </div>
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center">
+                  <MessageCircle className="w-5 h-5" />
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() =>
-                      requirePengurus(() => {
-                        const unpaid = rowsPeriode.filter(
-                          (r) => r.tagihan.statusPembayaran === 'Belum Lunas'
-                        );
-                        if (unpaid.length === 0) {
-                          showToast('Tidak ada warga berstatus Belum Lunas pada filter ini!');
-                          return;
-                        }
-                        setEmailModal({ mode: 'bulk', recipients: unpaid });
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm transition"
-                  >
-                    <Send className="w-3.5 h-3.5" /> Kirim Reminder Massal
-                  </button>
+                <div>
+                  <h3 className="font-bold text-emerald-900 text-sm">
+                    Panel Reminder & Log WhatsApp (Pengurus)
+                  </h3>
+                  <p className="text-xs text-emerald-800">
+                    Riwayat pengiriman pengingat tagihan & ucapan terima kasih lunas via WhatsApp.
+                  </p>
                 </div>
               </div>
-
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
-                      <tr>
-                        <th className="py-3 px-4 font-semibold">Waktu Kirim</th>
-                        <th className="py-3 px-4 font-semibold">Penerima</th>
-                        <th className="py-3 px-4 font-semibold">Periode</th>
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="py-3 px-4 font-semibold">Warga</th>
+                        <th className="py-3 px-4 font-semibold">Rumah</th>
+                        <th className="py-3 px-4 font-semibold">No. WA</th>
                         <th className="py-3 px-4 font-semibold">Nominal</th>
-                        <th className="py-3 px-4 font-semibold">Status</th>
+                        <th className="py-3 px-4 font-semibold">Keterangan</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {emailLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td className="py-3 px-4 text-slate-500">
-                            {new Date(log.sentAt).toLocaleString('id-ID')}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900">
-                              {log.nama} ({log.noRumah})
-                            </div>
-                            <div className="text-[11px] text-slate-500">{log.email}</div>
-                          </td>
-                          <td className="py-3 px-4">{formatPeriodeLabel(log.periode)}</td>
-                          <td className="py-3 px-4 font-semibold">{formatRp(log.total)}</td>
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                                log.status.includes('Terima Kasih')
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-blue-100 text-blue-800'
-                              }`}
-                            >
-                              {log.status}
-                            </span>
-                          </td>
+                      {waLogs.map((l) => (
+                        <tr key={l.id}>
+                          <td className="py-2.5 px-4 font-medium text-slate-800">{l.nama}</td>
+                          <td className="py-2.5 px-4 text-slate-600">{l.noRumah}</td>
+                          <td className="py-2.5 px-4 text-slate-600">{l.noHp}</td>
+                          <td className="py-2.5 px-4 font-semibold">{formatRp(l.total)}</td>
+                          <td className="py-2.5 px-4 text-emerald-700 font-medium">{l.status}</td>
                         </tr>
                       ))}
-                      {emailLogs.length === 0 && (
+                      {waLogs.length === 0 && (
                         <tr>
                           <td colSpan={5} className="py-10 text-center text-slate-500">
-                            Belum ada log pengiriman email.
+                            Belum ada log pengiriman WhatsApp.
                           </td>
                         </tr>
                       )}
@@ -1512,904 +1469,448 @@ export default function App() {
             </div>
           )}
 
-          {/* ===================== MODE PORTAL WARGA ===================== */}
-          {!isAdmin && !currentWarga && (
-            <div className="max-w-md mx-auto bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm mt-4">
-              <div className="text-center mb-6">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto mb-3">
-                  <Building2 className="w-6 h-6" />
-                </div>
-                <h3 className="font-bold text-lg text-slate-900">Login Iuran Warga GCC 2</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Masuk menggunakan Username & Password Anda untuk mengakses layanan iuran dan kas gang.
-                </p>
-              </div>
-              <form onSubmit={handleWargaLogin} className="space-y-4 text-xs">
+          {/* WARGA: TAGIHAN RUMAH SAYA */}
+          {!isAdmin && activeMenu === 'dashboard' && (
+            <div className="space-y-4">
+              {/* Kartu Rekening Bendahara */}
+              <div className="bg-emerald-600 text-white rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Username</label>
-                  <input
-                    required
-                    placeholder="Contoh: c10_05 atau budi"
-                    value={wargaLoginUser}
-                    onChange={(e) => setWargaLoginUser(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Password</label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Masukkan password..."
-                    value={wargaLoginPass}
-                    onChange={(e) => setWargaLoginPass(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-                {wargaLoginError && (
-                  <p className="text-rose-600 font-medium">{wargaLoginError}</p>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm"
-                >
-                  Masuk ke Portal Warga
-                </button>
-                <div className="pt-2 border-t border-slate-100 text-center space-y-2">
-                  <p className="text-[11px] text-slate-500">
-                    Belum punya akun? Silakan daftar mandiri menggunakan email & data diri rumah Anda.
+                  <p className="text-xs text-emerald-100 uppercase tracking-wider font-semibold">
+                    No. Rekening Bendahara
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowRegisterModal(true)}
-                    className="w-full py-2.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold transition"
-                  >
-                    Daftar Akun Baru (Sign Up Warga)
-                  </button>
+                  <p className="text-2xl font-bold mt-1">
+                    {REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.nomor}
+                  </p>
+                  <p className="text-sm font-semibold mt-0.5">
+                    a.n. {REKENING_BENDAHARA.atasNama}
+                  </p>
+                  <p className="text-xs text-emerald-100 mt-1">
+                    {REKENING_BENDAHARA.keterangan}
+                  </p>
                 </div>
-              </form>
-            </div>
-          )}
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(REKENING_BENDAHARA.nomor);
+                    showToast('Nomor rekening berhasil disalin!');
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
+                >
+                  <Copy className="w-4 h-4" /> Salin Rekening
+                </button>
+              </div>
 
-          {!isAdmin && currentWarga && activeMenu === 'dashboard' && (() => {
-            const tagihan =
-              tagihanList.find(
-                (t) => t.wargaId === currentWarga.id && t.periode === selectedPeriode
-              ) || {
-                id: `t-${currentWarga.id}-${selectedPeriode}`,
-                wargaId: currentWarga.id,
-                periode: selectedPeriode,
-                rincian:
-                  currentWarga.statusRumah === 'Diisi'
-                    ? { ...TARIF }
-                    : {
-                        keamanan: TARIF.keamanan,
-                        sampah: 0,
-                        kasGang: TARIF.kasGang,
-                        kasRT: 0,
-                        rukem: 0,
-                      },
-                total: currentWarga.statusRumah === 'Diisi' ? TOTAL_DIISI : TOTAL_KOSONG,
-                statusPembayaran: 'Belum Lunas',
-              };
-
-            return (
-              <div className="space-y-6">
-                {/* Identitas Warga yang Sedang Login */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs font-semibold text-emerald-700">
-                      Selamat Datang, @{currentWarga.username || '-'}
-                    </div>
-                    <h3 className="font-bold text-slate-900 text-base">
-                      {currentWarga.nama} — {currentWarga.gang} ({currentWarga.noRumah})
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Anda hanya dapat melihat tagihan dan riwayat pembayaran rumah Anda sendiri.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleWargaLogout}
-                    className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold self-start sm:self-center"
-                  >
-                    Keluar
-                  </button>
-                </div>
-
-                {/* Info Rekening Bendahara & Saldo Akhir Kas Gang */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+              {filteredTagihan.map((t) => (
+                <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
-                        No. Rekening Bendahara Gang
-                      </div>
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <div>
-                          <div className="text-lg font-bold text-slate-900">
-                            {REKENING_BENDAHARA.bank} • {REKENING_BENDAHARA.noRek}
-                          </div>
-                          <div className="text-xs text-slate-600 font-medium">
-                            a.n. {REKENING_BENDAHARA.atasNama}
-                          </div>
-                        </div>
-                        <button
-                          onClick={handleCopyRekening}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold shrink-0"
-                        >
-                          Salin
-                        </button>
-                      </div>
-                    </div>
-                    <p className="mt-3 text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
-                      <span className="font-semibold text-slate-700">Keterangan:</span> {REKENING_BENDAHARA.catatan}
-                    </p>
-                  </div>
-
-                  <div className="bg-gradient-to-br from-emerald-800 to-teal-800 text-white rounded-2xl p-5 shadow-sm">
-                    <div className="text-xs font-medium text-emerald-200">
-                      Sisa Saldo Akhir Kas Gang
-                    </div>
-                    <div className="mt-1 text-2xl font-bold">
-                      {formatRp(kasGangStats.saldoAkhir)}
-                    </div>
-                    <div className="mt-2 text-[11px] text-emerald-100 flex flex-wrap gap-3">
-                      <span>Masuk: +{formatRp(kasGangStats.pemasukan)}</span>
-                      <span>Keluar: -{formatRp(kasGangStats.pengeluaran)}</span>
-                    </div>
-                    <button
-                      onClick={() => setActiveMenu('kasgang')}
-                      className="mt-3 inline-flex text-xs font-semibold underline text-emerald-200 hover:text-white"
-                    >
-                      Lihat rincian pengeluaran kas gang →
-                    </button>
-                  </div>
-                </div>
-
-                {/* Kartu Tagihan Aktif */}
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="p-6 bg-gradient-to-r from-emerald-800 to-teal-800 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <span className="text-xs uppercase tracking-wider text-emerald-200 font-semibold">
-                        Tagihan {formatPeriodeLabel(selectedPeriode)}
-                      </span>
-                      <h3 className="text-2xl font-bold mt-1">{formatRp(tagihan.total)}</h3>
-                      <p className="text-xs text-emerald-100 mt-1">
-                        {currentWarga.nama} • {currentWarga.gang} ({currentWarga.noRumah}) • Status Rumah:{' '}
-                        <strong>{currentWarga.statusRumah}</strong>
-                      </p>
+                      <p className="text-xs text-slate-500">Periode {formatPeriodeLabel(t.periode)}</p>
+                      <h3 className="text-lg font-bold text-slate-900">{formatRp(t.total)}</h3>
                     </div>
                     <span
-                      className={`inline-flex px-3.5 py-1.5 rounded-full text-xs font-bold self-start sm:self-center ${
-                        tagihan.statusPembayaran === 'Lunas'
-                          ? 'bg-emerald-400 text-emerald-950'
-                          : tagihan.statusPembayaran === 'Menunggu Verifikasi'
-                          ? 'bg-amber-300 text-amber-950'
-                          : 'bg-rose-500 text-white'
+                      className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                        t.statusPembayaran === 'Lunas'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : t.statusPembayaran === 'Menunggu Verifikasi'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-rose-100 text-rose-800'
                       }`}
                     >
-                      {tagihan.statusPembayaran}
+                      {t.statusPembayaran}
                     </span>
                   </div>
-
-                  <div className="p-6 space-y-4">
-                    <h4 className="font-bold text-sm text-slate-900">Rincian Komponen Iuran</h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-                      {[
-                        { label: 'Keamanan', value: tagihan.rincian?.keamanan || 0 },
-                        { label: 'Sampah', value: tagihan.rincian?.sampah || 0 },
-                        { label: 'Kas Gang', value: tagihan.rincian?.kasGang || 0 },
-                        { label: 'Kas RT', value: tagihan.rincian?.kasRT || 0 },
-                        { label: 'Rukem', value: tagihan.rincian?.rukem || 0 },
-                      ].map((item) => (
-                        <div
-                          key={item.label}
-                          className="p-3 rounded-xl bg-slate-50 border border-slate-100"
-                        >
-                          <div className="text-slate-500">{item.label}</div>
-                          <div className="font-bold text-slate-900 mt-1">
-                            {formatRp(item.value)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4 text-emerald-600" />
-                        Tagihan terbit setiap tanggal 1, jatuh tempo tanggal 10.
-                      </p>
-
-                      {tagihan.statusPembayaran === 'Lunas' ? (
-                        <button
-                          onClick={() => setKuitansiModal({ warga: currentWarga, tagihan })}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                        >
-                          <Printer className="w-4 h-4" /> Lihat Kuitansi Lunas
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setBayarModal(tagihan);
-                            setMetodeBayar('Transfer BCA');
-                          }}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm"
-                        >
-                          <Upload className="w-4 h-4" />{' '}
-                          {tagihan.statusPembayaran === 'Menunggu Verifikasi'
-                            ? 'Update Bukti Transfer'
-                            : 'Upload Bukti & Konfirmasi Bayar'}
-                        </button>
-                      )}
-                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                    <div className="bg-slate-50 p-2.5 rounded-xl"><p className="text-slate-500">Sampah</p><p className="font-semibold">{formatRp(t.rincian.sampah)}</p></div>
+                    <div className="bg-slate-50 p-2.5 rounded-xl"><p className="text-slate-500">Keamanan</p><p className="font-semibold">{formatRp(t.rincian.keamanan)}</p></div>
+                    <div className="bg-slate-50 p-2.5 rounded-xl"><p className="text-slate-500">Kas RT</p><p className="font-semibold">{formatRp(t.rincian.kasRT)}</p></div>
+                    <div className="bg-slate-50 p-2.5 rounded-xl"><p className="text-slate-500">Rukem</p><p className="font-semibold">{formatRp(t.rincian.rukem)}</p></div>
+                    <div className="bg-slate-50 p-2.5 rounded-xl"><p className="text-slate-500">Kas Gang</p><p className="font-semibold">{formatRp(t.rincian.kasGang)}</p></div>
                   </div>
+                  {t.statusPembayaran === 'Belum Lunas' && (
+                    <button
+                      onClick={() => setBayarModal(t)}
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                      Konfirmasi Sudah Transfer
+                    </button>
+                  )}
+                  {t.statusPembayaran === 'Lunas' && (
+                    <button
+                      onClick={() => setKuitansiModal({ tagihan: t, warga: currentUser.data })}
+                      className="w-full py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                    >
+                      Lihat Kuitansi Lunas
+                    </button>
+                  )}
                 </div>
-              </div>
-            );
-          })()}
-
-          {/* Menu Info Pengeluaran Kas Gang (Dilihat oleh Warga) */}
-          {!isAdmin && activeMenu === 'kasgang' && (
-            <div className="space-y-4">
-              <div className="bg-gradient-to-r from-emerald-800 to-teal-800 text-white rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div className="text-xs text-emerald-200 font-semibold uppercase tracking-wider">
-                    Transparansi Kas Gang C10 & C11
-                  </div>
-                  <div className="text-3xl font-bold mt-1">
-                    {formatRp(kasGangStats.saldoAkhir)}
-                  </div>
-                </div>
-                <div className="text-xs bg-white/10 rounded-xl px-4 py-3 space-y-0.5">
-                  <div className="font-semibold">Rekening Bendahara</div>
-                  <div className="font-bold">{REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.noRek}</div>
-                  <div className="text-emerald-100">a.n. {REKENING_BENDAHARA.atasNama}</div>
-                  <div className="text-[11px] text-emerald-200 pt-0.5">
-                    Ket: {REKENING_BENDAHARA.catatan}
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-bold text-slate-900">
-                      Laporan Pengeluaran Kas Gang
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Hanya Pengurus yang dapat menginput pengeluaran beserta bukti foto.
-                    </p>
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
-                      <tr>
-                        <th className="py-3 px-4">Tanggal</th>
-                        <th className="py-3 px-4">Keterangan Pengeluaran</th>
-                        <th className="py-3 px-4">Nominal</th>
-                        <th className="py-3 px-4 text-right">Bukti Foto</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {pengeluaranList.map((item) => (
-                        <tr key={item.id}>
-                          <td className="py-3 px-4 text-slate-500">{item.tanggal}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-900">
-                            {item.keterangan}
-                          </td>
-                          <td className="py-3 px-4 font-bold text-rose-600">
-                            -{formatRp(item.nominal)}
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              onClick={() => setPreviewBuktiModal(item)}
-                              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
-                            >
-                              <Eye className="w-3.5 h-3.5" /> Lihat Bukti
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                      {pengeluaranList.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="py-10 text-center text-slate-500">
-                            Belum ada pengeluaran kas gang yang dicatat.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              ))}
             </div>
           )}
 
-          {!isAdmin && currentWarga && activeMenu === 'riwayat' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-5 border-b border-slate-100">
-                <h3 className="font-bold text-slate-900">
-                  Riwayat Pembayaran — {currentWarga.nama} ({currentWarga.noRumah})
-                </h3>
+          {/* WARGA: KAS GANG & PENGELUARAN */}
+          {!isAdmin && activeMenu === 'kasgang' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <p className="text-xs text-slate-500">Saldo Kas Gang Saat Ini</p>
+                <p className="text-2xl font-bold text-emerald-700 mt-1">{formatRp(saldoKasGang.saldo)}</p>
+                <p className="text-xs text-slate-500 mt-2">
+                  Rekening: {REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.nomor} — a.n. {REKENING_BENDAHARA.atasNama}
+                </p>
               </div>
-              <div className="overflow-x-auto">
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-slate-800 text-xs">
+                  Daftar Pengeluaran Kas Gang
+                </div>
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
-                    <tr>
-                      <th className="py-3 px-4">Periode</th>
-                      <th className="py-3 px-4">Total</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Kuitansi</th>
-                    </tr>
-                  </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {tagihanList
-                      .filter((t) => t.wargaId === currentWarga.id)
-                      .map((t) => (
-                        <tr key={t.id}>
-                          <td className="py-3 px-4 font-medium">
-                            {formatPeriodeLabel(t.periode)}
-                          </td>
-                          <td className="py-3 px-4 font-bold">{formatRp(t.total)}</td>
-                          <td className="py-3 px-4">{t.statusPembayaran}</td>
-                          <td className="py-3 px-4 text-right">
-                            {t.statusPembayaran === 'Lunas' ? (
-                              <button
-                                onClick={() =>
-                                  setKuitansiModal({ warga: currentWarga, tagihan: t })
-                                }
-                                className="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100"
-                              >
-                                Lihat
-                              </button>
-                            ) : (
-                              <span className="text-slate-400">-</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                    {pengeluaranList.map((p) => (
+                      <tr key={p.id}>
+                        <td className="py-3 px-5 text-slate-500">{p.tanggal}</td>
+                        <td className="py-3 px-5 font-medium text-slate-800">{p.keterangan}</td>
+                        <td className="py-3 px-5 text-right font-semibold text-rose-600">- {formatRp(p.nominal)}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
-        </main>
-      </div>
 
-      {/* ===================== MODALS ===================== */}
-
-      {/* Modal PIN Pengurus */}
-      {pinModal.open && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Lock className="w-5 h-5 text-emerald-700" />
-                <h3 className="font-bold text-slate-900">Verifikasi Pengurus</h3>
-              </div>
-              <button
-                onClick={() => setPinModal({ open: false, onSuccess: null })}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
+          {/* WARGA: RIWAYAT */}
+          {!isAdmin && activeMenu === 'riwayat' && (
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <th className="py-3 px-4">Periode</th>
+                    <th className="py-3 px-4">Total</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Kuitansi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredTagihan.map((t) => (
+                    <tr key={t.id}>
+                      <td className="py-3 px-4 font-medium">{formatPeriodeLabel(t.periode)}</td>
+                      <td className="py-3 px-4 font-semibold">{formatRp(t.total)}</td>
+                      <td className="py-3 px-4">{t.statusPembayaran}</td>
+                      <td className="py-3 px-4 text-right">
+                        {t.statusPembayaran === 'Lunas' ? (
+                          <button
+                            onClick={() => setKuitansiModal({ tagihan: t, warga: currentUser.data })}
+                            className="text-emerald-700 font-semibold hover:underline"
+                          >
+                            Lihat
+                          </button>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Masukkan PIN Pengurus untuk mengakses fitur Reminder Email & Konfirmasi Pembayaran. (Default: <strong>1234</strong>)
-            </p>
-            <form onSubmit={handleSubmitPin} className="space-y-3">
-              <input
-                type="password"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Masukkan PIN..."
-                autoFocus
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-              {pinError && <p className="text-xs text-rose-600 font-medium">{pinError}</p>}
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
-              >
-                Buka Akses
-              </button>
-            </form>
-          </div>
+          )}
         </div>
-      )}
+      </main>
 
-      {/* Modal Daftar Warga Baru (Sign Up Mandiri Warga & Tambah oleh Pengurus) */}
+      {/* MODAL TAMBAH WARGA (ADMIN) */}
       {showRegisterModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-lg text-slate-900">
-                {isAdmin ? 'Daftar Warga Baru' : 'Sign Up / Pendaftaran Akun Warga'}
-              </h3>
-              <button
-                onClick={() => setShowRegisterModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Tambah Warga Baru</h3>
+              <button onClick={() => setShowRegisterModal(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleRegisterWarga} className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={handleRegisterWarga} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+                <input
+                  type="text"
+                  required
+                  value={regForm.nama}
+                  onChange={(e) => setRegForm({ ...regForm, nama: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Username Warga *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Username</label>
                   <input
+                    type="text"
                     required
-                    placeholder="Contoh: c10_05"
-                    value={newWarga.username}
-                    onChange={(e) => setNewWarga({ ...newWarga, username: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    value={regForm.username}
+                    onChange={(e) => setRegForm({ ...regForm, username: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Password Login *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Password</label>
                   <input
+                    type="password"
                     required
-                    placeholder="Default: 123456"
-                    value={newWarga.password}
-                    onChange={(e) => setNewWarga({ ...newWarga, password: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    value={regForm.password}
+                    onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
                   />
                 </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Nama Lengkap *</label>
-                  <input
-                    required
-                    value={newWarga.nama}
-                    onChange={(e) => setNewWarga({ ...newWarga, nama: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={newWarga.email}
-                    onChange={(e) => setNewWarga({ ...newWarga, email: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">No. HP / WA</label>
-                  <input
-                    value={newWarga.noHp}
-                    onChange={(e) => setNewWarga({ ...newWarga, noHp: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Gang</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Gang</label>
                   <select
-                    value={newWarga.gang}
-                    onChange={(e) => setNewWarga({ ...newWarga, gang: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                    value={regForm.gang}
+                    onChange={(e) => setRegForm({ ...regForm, gang: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                   >
-                    <option value="Gang C10 Kecil">Gang C10 Kecil</option>
-                    <option value="Gang C11 Besar">Gang C11 Besar</option>
+                    <option value="C10">C10</option>
+                    <option value="C11">C11</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">No. Rumah *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">No. Rumah</label>
                   <input
+                    type="text"
                     required
-                    placeholder="Contoh: C10/05"
-                    value={newWarga.noRumah}
-                    onChange={(e) => setNewWarga({ ...newWarga, noRumah: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    placeholder="No. 05"
+                    value={regForm.noRumah}
+                    onChange={(e) => setRegForm({ ...regForm, noRumah: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">No. WhatsApp</label>
+                <input
+                  type="text"
+                  placeholder="0812xxxxxxxx"
+                  value={regForm.noHp}
+                  onChange={(e) => setRegForm({ ...regForm, noHp: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Status Hunian</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Status Rumah</label>
                   <select
-                    value={newWarga.statusRumah}
-                    onChange={(e) => setNewWarga({ ...newWarga, statusRumah: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
-                  >
-                    <option value="Diisi">Diisi (Rp 80.000/bln)</option>
-                    <option value="Kosong">Kosong (Rp 45.000/bln)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Status Rumah</label>
-                  <select
-                    value={newWarga.statusKepemilikan}
-                    onChange={(e) =>
-                      setNewWarga({ ...newWarga, statusKepemilikan: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                    value={regForm.statusRumah}
+                    onChange={(e) => setRegForm({ ...regForm, statusRumah: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                   >
                     <option value="Pemilik">Pemilik</option>
                     <option value="Penyewa">Penyewa</option>
                   </select>
                 </div>
-                {isAdmin && (
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">
-                      Keterangan / Jabatan
-                    </label>
-                    <select
-                      value={newWarga.jabatan || 'Warga'}
-                      onChange={(e) => setNewWarga({ ...newWarga, jabatan: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
-                    >
-                      <option value="Warga">Warga</option>
-                      <option value="Ketua Gang">Ketua Gang</option>
-                      <option value="Pengurus RT">Pengurus RT</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Alamat Tinggal Sekarang
-                </label>
-                <input
-                  placeholder="Isi jika berbeda dengan alamat rumah GCC 2"
-                  value={newWarga.alamatTinggal}
-                  onChange={(e) => setNewWarga({ ...newWarga, alamatTinggal: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Upload Foto KK</label>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) =>
-                      handleFileRead(e, (name) => setNewWarga((p) => ({ ...p, fotoKK: name })))
-                    }
-                    className="w-full text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Upload Foto KTP</label>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) =>
-                      handleFileRead(e, (name) => setNewWarga((p) => ({ ...p, fotoKTP: name })))
-                    }
-                    className="w-full text-[11px]"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-              >
-                {isAdmin ? 'Simpan Data Warga' : 'Daftar & Masuk'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Detail Warga */}
-      {detailWargaModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-slate-900">Detail Data Warga</h3>
-              <button
-                onClick={() => setDetailWargaModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2 bg-slate-50 p-4 rounded-xl">
-              <p><strong>Username:</strong> @{detailWargaModal.username || '-'}</p>
-              <p><strong>Nama:</strong> {detailWargaModal.nama}</p>
-              <p><strong>Rumah:</strong> {detailWargaModal.gang} • {detailWargaModal.noRumah}</p>
-              <p><strong>Status Hunian:</strong> {detailWargaModal.statusRumah}</p>
-              <p><strong>Status Rumah:</strong> {detailWargaModal.statusKepemilikan || 'Pemilik'}</p>
-              <p>
-                <strong>Keterangan / Jabatan:</strong>{' '}
-                {isAdmin ? (
+                  <label className="block font-semibold text-slate-700 mb-1">Hunian</label>
                   <select
-                    value={detailWargaModal.jabatan || 'Warga'}
-                    onChange={(e) =>
-                      handleUpdateJabatan(detailWargaModal.id, e.target.value)
-                    }
-                    className="ml-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                    value={regForm.hunian}
+                    onChange={(e) => setRegForm({ ...regForm, hunian: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Diisi">Diisi</option>
+                    <option value="Kosong">Kosong</option>
+                  </select>
+                </div>
+              </div>
+              {isAdmin && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Keterangan / Jabatan (Khusus Super Admin)</label>
+                  <select
+                    value={regForm.jabatan}
+                    onChange={(e) => setRegForm({ ...regForm, jabatan: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                   >
                     <option value="Warga">Warga</option>
                     <option value="Ketua Gang">Ketua Gang</option>
                     <option value="Pengurus RT">Pengurus RT</option>
                   </select>
-                ) : (
-                  <span className="font-semibold text-emerald-700">
-                    {detailWargaModal.jabatan || 'Warga'}
-                  </span>
-                )}
-              </p>
-              <p><strong>Email:</strong> {detailWargaModal.email}</p>
-              <p><strong>No. HP:</strong> {detailWargaModal.noHp || '-'}</p>
-              <p><strong>Alamat Sekarang:</strong> {detailWargaModal.alamatTinggal || '-'}</p>
-              <p><strong>Dokumen KK:</strong> {detailWargaModal.fotoKK || 'Belum diupload'}</p>
-              <p><strong>Dokumen KTP:</strong> {detailWargaModal.fotoKTP || 'Belum diupload'}</p>
-            </div>
-            <button
-              onClick={() => setDetailWargaModal(null)}
-              className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold"
-            >
-              Tutup
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Pembayaran / Upload Bukti Transfer */}
-      {bayarModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-base text-slate-900">
-                {isAdmin ? 'Catat Pembayaran Lunas' : 'Upload Bukti Pembayaran'}
-              </h3>
-              <button
-                onClick={() => setBayarModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmitPembayaran} className="space-y-3 text-xs">
-              <div className="bg-slate-50 p-3 rounded-xl">
-                <div className="text-slate-500">Total Tagihan</div>
-                <div className="text-lg font-bold text-emerald-700">
-                  {formatRp(bayarModal.total)}
                 </div>
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Metode Bayar</label>
-                <select
-                  value={metodeBayar}
-                  onChange={(e) => setMetodeBayar(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
-                >
-                  <option value="Transfer BCA">Transfer BCA</option>
-                  <option value="Tunai / Cash">Tunai / Cash</option>
-                  <option value="QRIS / E-Wallet">QRIS / E-Wallet</option>
-                </select>
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Catatan (Opsional)</label>
-                <input
-                  placeholder="Contoh: Transfer a.n. Budi"
-                  value={catatanBayar}
-                  onChange={(e) => setCatatanBayar(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Bukti Transfer (Foto)
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) =>
-                    handleFileRead(e, (name, url) => {
-                      setBuktiFileName(name);
-                      setBuktiDataUrl(url);
-                    })
-                  }
-                  className="w-full text-[11px]"
-                />
-              </div>
+              )}
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold mt-2"
               >
-                {isAdmin
-                  ? 'Simpan Lunas & Kirim Email Terima Kasih'
-                  : 'Kirim Bukti Pembayaran'}
+                Simpan Warga
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* Modal Kuitansi */}
-      {kuitansiModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="font-bold text-slate-900">Kuitansi Pembayaran Iuran</h3>
-                <p className="text-[11px] text-slate-500">
-                  Perumahan GCC 2 Blok C (Gang C10 & C11)
-                </p>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                LUNAS
-              </span>
-            </div>
-            <div className="space-y-2 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span>Nama Warga</span>
-                <strong>{kuitansiModal.warga.nama}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span>No. Rumah</span>
-                <strong>
-                  {kuitansiModal.warga.gang} • {kuitansiModal.warga.noRumah}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span>Periode</span>
-                <strong>{formatPeriodeLabel(kuitansiModal.tagihan.periode)}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span>Metode</span>
-                <strong>{kuitansiModal.tagihan.metodeBayar || 'Transfer'}</strong>
-              </div>
-              <div className="flex justify-between pt-2 border-t border-slate-100 text-sm">
-                <span className="font-bold">Total Dibayar</span>
-                <strong className="text-emerald-700">
-                  {formatRp(kuitansiModal.tagihan.total)}
-                </strong>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => window.print()}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
-              >
-                Cetak
+      {/* MODAL DETAIL WARGA & ATUR JABATAN */}
+      {detailWargaModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Detail Data Warga</h3>
+              <button onClick={() => setDetailWargaModal(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
               </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="flex justify-between"><span className="text-slate-500">Nama</span><span className="font-semibold">{detailWargaModal.nama}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Rumah</span><span className="font-semibold">{detailWargaModal.gang} {detailWargaModal.noRumah}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Status Rumah</span><span className="font-semibold">{detailWargaModal.statusRumah}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Hunian</span><span className="font-semibold">{detailWargaModal.hunian}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">No. WA</span><span className="font-semibold">{detailWargaModal.noHp || '-'}</span></div>
+              {isAdmin && (
+                <div className="pt-3 border-t border-slate-100">
+                  <label className="block font-semibold text-slate-700 mb-1.5">Atur Jabatan / Keterangan</label>
+                  <select
+                    value={detailWargaModal.jabatan || 'Warga'}
+                    onChange={(e) => handleUpdateJabatan(detailWargaModal.id, e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium"
+                  >
+                    <option value="Warga">Warga</option>
+                    <option value="Ketua Gang">Ketua Gang</option>
+                    <option value="Pengurus RT">Pengurus RT</option>
+                  </select>
+                </div>
+              )}
               <button
-                onClick={() => setKuitansiModal(null)}
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                onClick={() => setDetailWargaModal(null)}
+                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold mt-2"
               >
-                Selesai
+                Tutup
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Konfirmasi Kirim Reminder Email */}
-      {emailModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">Kirim Reminder Email</h3>
-              <button
-                onClick={() => setEmailModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
+      {/* MODAL PEMBAYARAN */}
+      {bayarModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">
+                {isAdmin ? 'Catat Pembayaran Lunas' : 'Konfirmasi Pembayaran'}
+              </h3>
+              <button onClick={() => setBayarModal(null)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-600">
-              Anda akan mengirim email pengingat tagihan (jatuh tempo tanggal 10) kepada{' '}
-              <strong>{emailModal.recipients.length} warga</strong>:
-            </p>
-            <div className="max-h-40 overflow-y-auto bg-slate-50 rounded-xl p-3 space-y-1.5 text-xs">
-              {emailModal.recipients.map(({ warga, tagihan }) => (
-                <div key={warga.id} className="flex items-center justify-between gap-2">
-                  <span className="truncate">
-                    {warga.nama} ({warga.noRumah})
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-semibold">{formatRp(tagihan.total)}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleSendWhatsApp(warga, tagihan)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold"
-                    >
-                      <MessageCircle className="w-3 h-3" /> WA
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <form onSubmit={handleSubmitBayar} className="p-5 space-y-4 text-xs">
+              <div className="bg-slate-50 rounded-xl p-3">
+                <p className="text-slate-500">Total Tagihan</p>
+                <p className="text-lg font-bold text-slate-900">{formatRp(bayarModal.total)}</p>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Metode Pembayaran</label>
+                <select
+                  value={payMetode}
+                  onChange={(e) => setPayMetode(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  <option value="Transfer BCA">Transfer BCA</option>
+                  <option value="Tunai">Tunai</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                {isAdmin ? 'Simpan Lunas & Kirim Terima Kasih WA' : 'Kirim Konfirmasi Pembayaran'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KUITANSI */}
+      {kuitansiModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl p-6 space-y-4 text-xs">
+            <div className="text-center border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-base">Kuitansi Pembayaran Iuran</h3>
+              <p className="text-slate-500">GCC 2 Blok C (Gang C10 & C11)</p>
             </div>
+            <div className="space-y-2">
+              <div className="flex justify-between"><span className="text-slate-500">Nama</span><span className="font-semibold">{kuitansiModal.warga?.nama}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Rumah</span><span className="font-semibold">{kuitansiModal.warga?.gang} {kuitansiModal.warga?.noRumah}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Periode</span><span className="font-semibold">{formatPeriodeLabel(kuitansiModal.tagihan.periode)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Total</span><span className="font-bold text-emerald-700">{formatRp(kuitansiModal.tagihan.total)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Status</span><span className="font-bold text-emerald-700">LUNAS</span></div>
+            </div>
+            <button
+              onClick={() => setKuitansiModal(null)}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+            >
+              Selesai
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS WARGA */}
+      {deleteConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl p-5 space-y-4 text-xs">
+            <h3 className="font-bold text-slate-900 text-sm">Hapus Warga?</h3>
+            <p className="text-slate-600">
+              Yakin ingin menghapus <strong>{deleteConfirmModal.nama}</strong> ({deleteConfirmModal.gang} {deleteConfirmModal.noRumah}) beserta seluruh tagihannya?
+            </p>
             <div className="flex gap-2">
               <button
-                onClick={() => setEmailModal(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold"
+                onClick={() => setDeleteConfirmModal(null)}
+                className="flex-1 py-2 rounded-xl border border-slate-200 font-semibold text-slate-700"
               >
                 Batal
               </button>
               <button
-                onClick={handleSendReminders}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
+                onClick={handleConfirmDeleteWarga}
+                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold"
               >
-                Kirim Sekarang
+                Hapus
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Input Pengeluaran Kas Gang (Hanya Pengurus) */}
+      {/* MODAL PENGELUARAN KAS GANG */}
       {pengeluaranModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-base text-slate-900">
-                Input Pengeluaran Kas Gang
-              </h3>
-              <button
-                onClick={() => setPengeluaranModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Catat Pengeluaran Kas Gang</h3>
+              <button onClick={() => setPengeluaranModal(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleAddPengeluaran} className="space-y-3 text-xs">
+            <form onSubmit={handleAddPengeluaran} className="p-5 space-y-3 text-xs">
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Tanggal</label>
+                <label className="block font-semibold text-slate-700 mb-1">Tanggal</label>
                 <input
                   type="date"
                   required
                   value={newPengeluaran.tanggal}
-                  onChange={(e) =>
-                    setNewPengeluaran({ ...newPengeluaran, tanggal: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  onChange={(e) => setNewPengeluaran({ ...newPengeluaran, tanggal: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Keterangan Pengeluaran *
-                </label>
+                <label className="block font-semibold text-slate-700 mb-1">Keterangan</label>
                 <input
+                  type="text"
                   required
-                  placeholder="Contoh: Beli lampu jalan gang C11"
                   value={newPengeluaran.keterangan}
-                  onChange={(e) =>
-                    setNewPengeluaran({ ...newPengeluaran, keterangan: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  onChange={(e) => setNewPengeluaran({ ...newPengeluaran, keterangan: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Nominal (Rp) *
-                </label>
+                <label className="block font-semibold text-slate-700 mb-1">Nominal (Rp)</label>
                 <input
                   type="number"
-                  min="1"
                   required
-                  placeholder="Contoh: 50000"
                   value={newPengeluaran.nominal}
-                  onChange={(e) =>
-                    setNewPengeluaran({ ...newPengeluaran, nominal: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  onChange={(e) => setNewPengeluaran({ ...newPengeluaran, nominal: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
                 />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Lampiran Bukti Foto Pengeluaran *
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) =>
-                    handleFileRead(e, (name, url) =>
-                      setNewPengeluaran((p) => ({
-                        ...p,
-                        buktiNama: name,
-                        buktiDataUrl: url,
-                      }))
-                    )
-                  }
-                  className="w-full text-[11px]"
-                />
-                {newPengeluaran.buktiNama && (
-                  <p className="text-emerald-700 mt-1">
-                    Foto dipilih: {newPengeluaran.buktiNama}
-                  </p>
-                )}
               </div>
               <button
                 type="submit"
@@ -2422,45 +1923,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Preview Bukti Foto Pengeluaran */}
-      {previewBuktiModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-slate-900">
-                Bukti Pengeluaran Kas Gang
-              </h3>
-              <button
-                onClick={() => setPreviewBuktiModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-xl space-y-1">
-              <p><strong>Tanggal:</strong> {previewBuktiModal.tanggal}</p>
-              <p><strong>Keterangan:</strong> {previewBuktiModal.keterangan}</p>
-              <p><strong>Nominal:</strong> {formatRp(previewBuktiModal.nominal)}</p>
-              <p><strong>Nama File:</strong> {previewBuktiModal.buktiNama}</p>
-            </div>
-            {previewBuktiModal.buktiDataUrl ? (
-              <img
-                src={previewBuktiModal.buktiDataUrl}
-                alt="Bukti Pengeluaran"
-                className="w-full max-h-64 object-contain rounded-xl border border-slate-200"
-              />
-            ) : (
-              <div className="p-6 text-center rounded-xl border border-dashed border-slate-300 text-slate-500">
-                Pratinjau foto tidak tersedia.
-              </div>
-            )}
-            <button
-              onClick={() => setPreviewBuktiModal(null)}
-              className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold"
-            >
-              Tutup
-            </button>
-          </div>
+      {/* TOAST NOTIFICATION */}
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-xs font-semibold text-white ${
+            toast.type === 'error' ? 'bg-rose-600' : 'bg-slate-900'
+          }`}
+        >
+          {toast.message}
         </div>
       )}
     </div>
