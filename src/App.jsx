@@ -29,6 +29,7 @@ import {
   Download,
   Shield,
   Building2,
+  Pencil,
 } from 'lucide-react';
 
 // ============================================================================
@@ -319,6 +320,17 @@ export default function App() {
   const [pengeluaranModal, setPengeluaranModal] = useState(false);
   const [deleteConfirmModal, setDeleteConfirmModal] = useState(null);
   const [previewBuktiModal, setPreviewBuktiModal] = useState(null);
+
+  // State CRUD Admin (Edit Warga, Tagihan, Pengeluaran)
+  const [editWargaModal, setEditWargaModal] = useState(null);
+  const [editTagihanModal, setEditTagihanModal] = useState(null);
+  const [createTagihanModal, setCreateTagihanModal] = useState(false);
+  const [newTagihanForm, setNewTagihanForm] = useState({
+    wargaId: '',
+    periode: '2026-12',
+    statusPembayaran: 'Belum Lunas',
+  });
+  const [editPengeluaranModal, setEditPengeluaranModal] = useState(null);
 
   // State Form Daftar Warga
   const [regForm, setRegForm] = useState({
@@ -684,6 +696,162 @@ export default function App() {
     }
   };
 
+  // UPDATE DATA WARGA (CRUD)
+  const handleSaveEditWarga = async (e) => {
+    e.preventDefault();
+    if (!editWargaModal || !isAdmin) return;
+    const updatedWarga = {
+      ...editWargaModal,
+      nama: editWargaModal.nama.trim(),
+      username: editWargaModal.username.trim().toLowerCase(),
+      password: editWargaModal.password,
+      gang: editWargaModal.gang,
+      noRumah: editWargaModal.noRumah.trim(),
+      noHp: editWargaModal.noHp.trim(),
+      statusRumah: editWargaModal.statusRumah,
+      hunian: editWargaModal.hunian,
+      jabatan: editWargaModal.jabatan || 'Warga',
+    };
+    const newHouseKey = makeHouseKey(updatedWarga.gang, updatedWarga.noRumah);
+
+    setWargaList((prev) =>
+      prev.map((w) => (w.id === updatedWarga.id ? updatedWarga : w))
+    );
+    try {
+      await updateDoc(doc(db, 'warga', updatedWarga.id), {
+        nama: updatedWarga.nama,
+        username: updatedWarga.username,
+        password: updatedWarga.password,
+        gang: updatedWarga.gang,
+        noRumah: updatedWarga.noRumah,
+        noHp: updatedWarga.noHp,
+        statusRumah: updatedWarga.statusRumah,
+        hunian: updatedWarga.hunian,
+        jabatan: updatedWarga.jabatan,
+      });
+
+      // Sesuaikan tagihan periode aktif jika kondisi hunian berubah & belum lunas
+      const activeTagihan = tagihanList.find(
+        (t) => t.wargaId === updatedWarga.id && t.periode === selectedPeriode && t.statusPembayaran !== 'Lunas'
+      );
+      if (activeTagihan) {
+        const newRincian = getTarifByHunian(updatedWarga.hunian);
+        const newTotal = getTotalTarif(newRincian);
+        setTagihanList((prev) =>
+          prev.map((t) =>
+            t.id === activeTagihan.id
+              ? { ...t, houseKey: newHouseKey, rincian: newRincian, total: newTotal }
+              : t
+          )
+        );
+        await updateDoc(doc(db, 'tagihan', activeTagihan.id), {
+          houseKey: newHouseKey,
+          rincian: newRincian,
+          total: newTotal,
+        });
+      }
+
+      showToast(`Data warga ${updatedWarga.nama} berhasil diperbarui!`);
+      setEditWargaModal(null);
+    } catch (err) {
+      console.error('Gagal memperbarui warga:', err);
+      showToast('Gagal memperbarui data warga di server.', 'error');
+    }
+  };
+
+  // ============================================================================
+  // HANDLERS TAGIHAN CRUD (CREATE, UPDATE, DELETE)
+  // ============================================================================
+  const handleCreateTagihan = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !newTagihanForm.wargaId) return;
+    const warga = wargaList.find((w) => w.id === newTagihanForm.wargaId);
+    if (!warga) return;
+
+    const houseKey = makeHouseKey(warga.gang, warga.noRumah);
+    const exists = tagihanList.some(
+      (t) => t.houseKey === houseKey && t.periode === newTagihanForm.periode
+    );
+    if (exists) {
+      showToast(`Tagihan untuk ${warga.gang} ${warga.noRumah} periode ini sudah ada!`, 'error');
+      return;
+    }
+
+    const rincian = getTarifByHunian(warga.hunian);
+    const newItem = {
+      id: `t-${Date.now()}`,
+      wargaId: warga.id,
+      houseKey,
+      periode: newTagihanForm.periode,
+      rincian,
+      total: getTotalTarif(rincian),
+      statusPembayaran: newTagihanForm.statusPembayaran,
+      paidAt: newTagihanForm.statusPembayaran === 'Lunas' ? new Date().toISOString() : null,
+      metode: newTagihanForm.statusPembayaran === 'Lunas' ? 'Transfer BCA' : '',
+    };
+
+    setTagihanList((prev) => [newItem, ...prev]);
+    try {
+      await setDoc(doc(db, 'tagihan', newItem.id), newItem);
+      showToast(`Tagihan baru untuk ${warga.nama} berhasil dibuat!`);
+    } catch (err) {
+      console.error('Gagal membuat tagihan:', err);
+      showToast('Gagal membuat tagihan di server.', 'error');
+    }
+    setCreateTagihanModal(false);
+  };
+
+  const handleSaveEditTagihan = async (e) => {
+    e.preventDefault();
+    if (!editTagihanModal || !isAdmin) return;
+    const r = {
+      keamanan: Number(editTagihanModal.rincian?.keamanan || 0),
+      sampah: Number(editTagihanModal.rincian?.sampah || 0),
+      kasRT: Number(editTagihanModal.rincian?.kasRT || 0),
+      kasGang: Number(editTagihanModal.rincian?.kasGang || 0),
+      rukem: Number(editTagihanModal.rincian?.rukem || 0),
+    };
+    const total = getTotalTarif(r);
+    const updated = {
+      ...editTagihanModal,
+      rincian: r,
+      total,
+      paidAt:
+        editTagihanModal.statusPembayaran === 'Lunas'
+          ? editTagihanModal.paidAt || new Date().toISOString()
+          : null,
+    };
+
+    setTagihanList((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    try {
+      await updateDoc(doc(db, 'tagihan', updated.id), {
+        periode: updated.periode,
+        rincian: r,
+        total,
+        statusPembayaran: updated.statusPembayaran,
+        metode: updated.metode || '',
+        paidAt: updated.paidAt,
+      });
+      showToast('Data tagihan berhasil diperbarui!');
+      setEditTagihanModal(null);
+    } catch (err) {
+      console.error('Gagal update tagihan:', err);
+      showToast('Gagal memperbarui tagihan di server.', 'error');
+    }
+  };
+
+  const handleDeleteTagihan = async (tagihan) => {
+    if (!isAdmin) return;
+    setTagihanList((prev) => prev.filter((t) => t.id !== tagihan.id));
+    try {
+      await deleteDoc(doc(db, 'tagihan', tagihan.id));
+      showToast('Tagihan berhasil dihapus.');
+    } catch (err) {
+      console.error('Gagal menghapus tagihan:', err);
+      showToast('Gagal menghapus tagihan di server.', 'error');
+    }
+  };
+
   // ============================================================================
   // HANDLERS PEMBAYARAN & PENGELUARAN
   // ============================================================================
@@ -848,6 +1016,46 @@ export default function App() {
       buktiName: '',
     });
     setPengeluaranModal(false);
+  };
+
+  // UPDATE & DELETE PENGELUARAN (CRUD)
+  const handleSaveEditPengeluaran = async (e) => {
+    e.preventDefault();
+    if (!editPengeluaranModal || !isAdmin) return;
+    const updated = {
+      ...editPengeluaranModal,
+      nominal: Number(editPengeluaranModal.nominal || 0),
+    };
+    setPengeluaranList((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p))
+    );
+    try {
+      await updateDoc(doc(db, 'pengeluaran', updated.id), {
+        tanggal: updated.tanggal,
+        keterangan: updated.keterangan,
+        nominal: updated.nominal,
+        ...(updated.buktiUrl
+          ? { buktiUrl: updated.buktiUrl, buktiName: updated.buktiName || '' }
+          : {}),
+      });
+      showToast('Data pengeluaran berhasil diperbarui!');
+      setEditPengeluaranModal(null);
+    } catch (err) {
+      console.error('Gagal memperbarui pengeluaran:', err);
+      showToast('Gagal memperbarui pengeluaran di server.', 'error');
+    }
+  };
+
+  const handleDeletePengeluaran = async (item) => {
+    if (!isAdmin) return;
+    setPengeluaranList((prev) => prev.filter((p) => p.id !== item.id));
+    try {
+      await deleteDoc(doc(db, 'pengeluaran', item.id));
+      showToast(`Pengeluaran "${item.keterangan}" berhasil dihapus.`);
+    } catch (err) {
+      console.error('Gagal menghapus pengeluaran:', err);
+      showToast('Gagal menghapus pengeluaran di server.', 'error');
+    }
   };
 
   const handleExportExcel = () => {
@@ -1302,6 +1510,19 @@ export default function App() {
                       className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
                     />
                   </div>
+                  <button
+                    onClick={() => {
+                      setNewTagihanForm({
+                        wargaId: wargaList[0]?.id || '',
+                        periode: selectedPeriode,
+                        statusPembayaran: 'Belum Lunas',
+                      });
+                      setCreateTagihanModal(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    <Plus className="w-4 h-4" /> Buat Tagihan
+                  </button>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
@@ -1396,9 +1617,16 @@ export default function App() {
                                   </button>
                                 )}
                                 <button
-                                  onClick={() => setDeleteConfirmModal(warga)}
+                                  onClick={() => setEditTagihanModal({ ...t, rincian: { ...t.rincian } })}
+                                  className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                                  title="Edit Tagihan"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteTagihan(t)}
                                   className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                                  title="Hapus Warga"
+                                  title="Hapus Tagihan"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -1450,12 +1678,20 @@ export default function App() {
                       </div>
                       <p className="text-xs text-slate-600 mt-2">WA: {w.noHp || '-'}</p>
                     </div>
-                    <button
-                      onClick={() => setDetailWargaModal(w)}
-                      className="w-full py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
-                    >
-                      Detail & Atur Jabatan
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setDetailWargaModal(w)}
+                        className="flex-1 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                      >
+                        Detail
+                      </button>
+                      <button
+                        onClick={() => setEditWargaModal({ ...w })}
+                        className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-xs font-semibold text-white inline-flex items-center justify-center gap-1"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Edit
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1558,6 +1794,7 @@ export default function App() {
                         <th className="py-3 px-5 font-semibold">Keterangan</th>
                         <th className="py-3 px-5 font-semibold text-center">Bukti</th>
                         <th className="py-3 px-5 font-semibold text-right">Nominal</th>
+                        {isAdmin && <th className="py-3 px-5 font-semibold text-right">Aksi</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1583,11 +1820,31 @@ export default function App() {
                             )}
                           </td>
                           <td className="py-3 px-5 text-right font-semibold text-rose-600">- {formatRp(p.nominal)}</td>
+                          {isAdmin && (
+                            <td className="py-3 px-5 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  onClick={() => setEditPengeluaranModal({ ...p })}
+                                  className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                                  title="Edit Pengeluaran"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeletePengeluaran(p)}
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                                  title="Hapus Pengeluaran"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       ))}
                       {pengeluaranList.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-slate-500">
+                          <td colSpan={isAdmin ? 5 : 4} className="py-8 text-center text-slate-500">
                             Belum ada pengeluaran kas gang yang dicatat.
                           </td>
                         </tr>
@@ -1777,35 +2034,6 @@ export default function App() {
                   )}
                 </div>
               ))}
-            </div>
-          )}
-
-          {/* WARGA: KAS GANG & PENGELUARAN */}
-          {!isAdmin && activeMenu === 'kasgang' && (
-            <div className="space-y-4">
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <p className="text-xs text-slate-500">Saldo Kas Gang Saat Ini</p>
-                <p className="text-2xl font-bold text-emerald-700 mt-1">{formatRp(saldoKasGang.saldo)}</p>
-                <p className="text-xs text-slate-500 mt-2">
-                  Rekening: {REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.nomor} — a.n. {REKENING_BENDAHARA.atasNama}
-                </p>
-              </div>
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-                <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-slate-800 text-xs">
-                  Daftar Pengeluaran Kas Gang
-                </div>
-                <table className="w-full text-left text-xs">
-                  <tbody className="divide-y divide-slate-100">
-                    {pengeluaranList.map((p) => (
-                      <tr key={p.id}>
-                        <td className="py-3 px-5 text-slate-500">{p.tanggal}</td>
-                        <td className="py-3 px-5 font-medium text-slate-800">{p.keterangan}</td>
-                        <td className="py-3 px-5 text-right font-semibold text-rose-600">- {formatRp(p.nominal)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
           )}
 
@@ -2256,6 +2484,347 @@ export default function App() {
                 className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
               >
                 Simpan Pengeluaran
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT DATA WARGA (ADMIN CRUD) */}
+      {editWargaModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Edit Data Warga</h3>
+              <button onClick={() => setEditWargaModal(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditWarga} className="p-5 space-y-3 text-xs max-h-[80vh] overflow-y-auto">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+                <input
+                  type="text"
+                  required
+                  value={editWargaModal.nama}
+                  onChange={(e) => setEditWargaModal({ ...editWargaModal, nama: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Username</label>
+                  <input
+                    type="text"
+                    required
+                    value={editWargaModal.username}
+                    onChange={(e) => setEditWargaModal({ ...editWargaModal, username: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Password</label>
+                  <input
+                    type="text"
+                    required
+                    value={editWargaModal.password}
+                    onChange={(e) => setEditWargaModal({ ...editWargaModal, password: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Gang</label>
+                  <select
+                    value={editWargaModal.gang}
+                    onChange={(e) => setEditWargaModal({ ...editWargaModal, gang: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="C10">C10</option>
+                    <option value="C11">C11</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">No. Rumah</label>
+                  <input
+                    type="text"
+                    required
+                    value={editWargaModal.noRumah}
+                    onChange={(e) => setEditWargaModal({ ...editWargaModal, noRumah: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">No. WhatsApp</label>
+                <input
+                  type="text"
+                  required
+                  value={editWargaModal.noHp}
+                  onChange={(e) => setEditWargaModal({ ...editWargaModal, noHp: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Status Rumah</label>
+                  <select
+                    value={editWargaModal.statusRumah}
+                    onChange={(e) => setEditWargaModal({ ...editWargaModal, statusRumah: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Pemilik">Pemilik</option>
+                    <option value="Penyewa">Penyewa</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Hunian</label>
+                  <select
+                    value={editWargaModal.hunian}
+                    onChange={(e) => setEditWargaModal({ ...editWargaModal, hunian: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                  >
+                    <option value="Diisi">Diisi</option>
+                    <option value="Kosong">Kosong</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Jabatan / Keterangan</label>
+                <select
+                  value={editWargaModal.jabatan || 'Warga'}
+                  onChange={(e) => setEditWargaModal({ ...editWargaModal, jabatan: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  <option value="Warga">Warga</option>
+                  <option value="Ketua Gang">Ketua Gang</option>
+                  <option value="Pengurus RT">Pengurus RT</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold mt-2"
+              >
+                Simpan Perubahan Warga
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL BUAT TAGIHAN BARU (ADMIN CRUD) */}
+      {createTagihanModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Buat Tagihan Baru</h3>
+              <button onClick={() => setCreateTagihanModal(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateTagihan} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Pilih Warga / Rumah</label>
+                <select
+                  required
+                  value={newTagihanForm.wargaId}
+                  onChange={(e) => setNewTagihanForm({ ...newTagihanForm, wargaId: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  {wargaList.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.nama} ({w.gang} {w.noRumah} — {w.hunian})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Periode</label>
+                <select
+                  value={newTagihanForm.periode}
+                  onChange={(e) => setNewTagihanForm({ ...newTagihanForm, periode: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  <option value="2026-11">November 2026</option>
+                  <option value="2026-12">Desember 2026</option>
+                  <option value="2027-01">Januari 2027</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Status Awal</label>
+                <select
+                  value={newTagihanForm.statusPembayaran}
+                  onChange={(e) => setNewTagihanForm({ ...newTagihanForm, statusPembayaran: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  <option value="Belum Lunas">Belum Lunas</option>
+                  <option value="Lunas">Lunas</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold mt-2"
+              >
+                Buat Tagihan
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT TAGIHAN (ADMIN CRUD) */}
+      {editTagihanModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Edit Tagihan</h3>
+              <button onClick={() => setEditTagihanModal(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditTagihan} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Status Pembayaran</label>
+                <select
+                  value={editTagihanModal.statusPembayaran}
+                  onChange={(e) => setEditTagihanModal({ ...editTagihanModal, statusPembayaran: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  <option value="Belum Lunas">Belum Lunas</option>
+                  <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+                  <option value="Lunas">Lunas</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Keamanan</label>
+                  <input
+                    type="number"
+                    value={editTagihanModal.rincian?.keamanan ?? 0}
+                    onChange={(e) =>
+                      setEditTagihanModal({
+                        ...editTagihanModal,
+                        rincian: { ...editTagihanModal.rincian, keamanan: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Sampah</label>
+                  <input
+                    type="number"
+                    value={editTagihanModal.rincian?.sampah ?? 0}
+                    onChange={(e) =>
+                      setEditTagihanModal({
+                        ...editTagihanModal,
+                        rincian: { ...editTagihanModal.rincian, sampah: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Kas RT</label>
+                  <input
+                    type="number"
+                    value={editTagihanModal.rincian?.kasRT ?? 0}
+                    onChange={(e) =>
+                      setEditTagihanModal({
+                        ...editTagihanModal,
+                        rincian: { ...editTagihanModal.rincian, kasRT: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Kas Gang</label>
+                  <input
+                    type="number"
+                    value={editTagihanModal.rincian?.kasGang ?? 0}
+                    onChange={(e) =>
+                      setEditTagihanModal({
+                        ...editTagihanModal,
+                        rincian: { ...editTagihanModal.rincian, kasGang: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Rukem</label>
+                  <input
+                    type="number"
+                    value={editTagihanModal.rincian?.rukem ?? 0}
+                    onChange={(e) =>
+                      setEditTagihanModal({
+                        ...editTagihanModal,
+                        rincian: { ...editTagihanModal.rincian, rukem: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold mt-2"
+              >
+                Simpan Perubahan Tagihan
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT PENGELUARAN (ADMIN CRUD) */}
+      {editPengeluaranModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">Edit Pengeluaran Kas Gang</h3>
+              <button onClick={() => setEditPengeluaranModal(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditPengeluaran} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tanggal</label>
+                <input
+                  type="date"
+                  required
+                  value={editPengeluaranModal.tanggal}
+                  onChange={(e) => setEditPengeluaranModal({ ...editPengeluaranModal, tanggal: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Keterangan</label>
+                <input
+                  type="text"
+                  required
+                  value={editPengeluaranModal.keterangan}
+                  onChange={(e) => setEditPengeluaranModal({ ...editPengeluaranModal, keterangan: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nominal (Rp)</label>
+                <input
+                  type="number"
+                  required
+                  value={editPengeluaranModal.nominal}
+                  onChange={(e) => setEditPengeluaranModal({ ...editPengeluaranModal, nominal: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                Simpan Perubahan Pengeluaran
               </button>
             </form>
           </div>
