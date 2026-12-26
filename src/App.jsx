@@ -52,7 +52,7 @@ const db = getFirestore(firebaseApp);
 // ============================================================================
 const REKENING_BENDAHARA = {
   bank: 'BCA',
-  nomor: '7035432124  ',
+  nomor: '1234567890',
   atasNama: 'FIKI NURRACHMAN',
   keterangan: 'Transfer iuran bulanan GCC 2 Blok C (Gang C10 & C11)',
 };
@@ -256,7 +256,21 @@ export default function App() {
       collection(db, 'tagihan'),
       (snap) => {
         if (!snap.empty) {
-          setTagihanList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          const docs = snap.docs.map((d) => {
+            const data = d.data();
+            // Auto-koreksi jika masih ada tagihan lama bernilai 100.000 di Firestore
+            if (Number(data.total) === 100000) {
+              const newRincian = { ...TARIF_DEFAULT };
+              const newTotal = getTotalTarif(newRincian);
+              updateDoc(doc(db, 'tagihan', d.id), {
+                rincian: newRincian,
+                total: newTotal,
+              }).catch(() => {});
+              return { id: d.id, ...data, rincian: newRincian, total: newTotal };
+            }
+            return { id: d.id, ...data };
+          });
+          setTagihanList(docs);
         }
       },
       (err) => console.error('Firestore tagihan error:', err)
@@ -545,8 +559,14 @@ export default function App() {
   // ============================================================================
   const handleRegisterWarga = async (e) => {
     e.preventDefault();
-    if (!regForm.nama || !regForm.username || !regForm.password || !regForm.noRumah) {
-      showToast('Lengkapi Nama, Username, Password, dan No. Rumah.', 'error');
+    if (
+      !regForm.nama.trim() ||
+      !regForm.username.trim() ||
+      !regForm.password.trim() ||
+      !regForm.noRumah.trim() ||
+      !regForm.noHp.trim()
+    ) {
+      showToast('Semua kolom bertanda bintang (*) wajib diisi!', 'error');
       return;
     }
 
@@ -978,8 +998,11 @@ export default function App() {
                 </button>
               </div>
               <form onSubmit={handleRegisterWarga} className="p-5 space-y-3 text-xs">
+                <p className="text-[11px] text-rose-600 font-medium">* Kolom wajib diisi</p>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Nama Lengkap <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="text"
                     required
@@ -990,7 +1013,9 @@ export default function App() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Username</label>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Username <span className="text-rose-500">*</span>
+                    </label>
                     <input
                       type="text"
                       required
@@ -1000,7 +1025,9 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Password</label>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Password <span className="text-rose-500">*</span>
+                    </label>
                     <input
                       type="password"
                       required
@@ -1012,8 +1039,11 @@ export default function App() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Gang</label>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Gang <span className="text-rose-500">*</span>
+                    </label>
                     <select
+                      required
                       value={regForm.gang}
                       onChange={(e) => setRegForm({ ...regForm, gang: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
@@ -1023,7 +1053,9 @@ export default function App() {
                     </select>
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">No. Rumah</label>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      No. Rumah <span className="text-rose-500">*</span>
+                    </label>
                     <input
                       type="text"
                       required
@@ -1035,9 +1067,12 @@ export default function App() {
                   </div>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">No. WhatsApp</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    No. WhatsApp <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="text"
+                    required
                     placeholder="0812xxxxxxxx"
                     value={regForm.noHp}
                     onChange={(e) => setRegForm({ ...regForm, noHp: e.target.value })}
@@ -1046,8 +1081,11 @@ export default function App() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Status Rumah</label>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Status Rumah <span className="text-rose-500">*</span>
+                    </label>
                     <select
+                      required
                       value={regForm.statusRumah}
                       onChange={(e) => setRegForm({ ...regForm, statusRumah: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
@@ -1057,8 +1095,11 @@ export default function App() {
                     </select>
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Kondisi Hunian</label>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Kondisi Hunian <span className="text-rose-500">*</span>
+                    </label>
                     <select
+                      required
                       value={regForm.hunian}
                       onChange={(e) => setRegForm({ ...regForm, hunian: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
@@ -1754,8 +1795,11 @@ export default function App() {
               </button>
             </div>
             <form onSubmit={handleRegisterWarga} className="p-5 space-y-3 text-xs">
+              <p className="text-[11px] text-rose-600 font-medium">* Kolom wajib diisi</p>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Nama Lengkap <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="text"
                   required
@@ -1766,7 +1810,9 @@ export default function App() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Username</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Username <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="text"
                     required
@@ -1776,7 +1822,9 @@ export default function App() {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Password</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Password <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="password"
                     required
@@ -1788,8 +1836,11 @@ export default function App() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Gang</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Gang <span className="text-rose-500">*</span>
+                  </label>
                   <select
+                    required
                     value={regForm.gang}
                     onChange={(e) => setRegForm({ ...regForm, gang: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
@@ -1799,7 +1850,9 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">No. Rumah</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    No. Rumah <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="text"
                     required
@@ -1811,9 +1864,12 @@ export default function App() {
                 </div>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">No. WhatsApp</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  No. WhatsApp <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="text"
+                  required
                   placeholder="0812xxxxxxxx"
                   value={regForm.noHp}
                   onChange={(e) => setRegForm({ ...regForm, noHp: e.target.value })}
@@ -1822,8 +1878,11 @@ export default function App() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Status Rumah</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Status Rumah <span className="text-rose-500">*</span>
+                  </label>
                   <select
+                    required
                     value={regForm.statusRumah}
                     onChange={(e) => setRegForm({ ...regForm, statusRumah: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
@@ -1833,8 +1892,11 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Hunian</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Hunian <span className="text-rose-500">*</span>
+                  </label>
                   <select
+                    required
                     value={regForm.hunian}
                     onChange={(e) => setRegForm({ ...regForm, hunian: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
