@@ -52,7 +52,7 @@ const db = getFirestore(firebaseApp);
 // ============================================================================
 const REKENING_BENDAHARA = {
   bank: 'BCA',
-  nomor: '1234567890',
+  nomor: '7035432124',
   atasNama: 'FIKI NURRACHMAN',
   keterangan: 'Transfer iuran bulanan GCC 2 Blok C (Gang C10 & C11)',
 };
@@ -341,6 +341,8 @@ export default function App() {
     tanggal: '2026-12-26',
     keterangan: '',
     nominal: '',
+    buktiUrl: '',
+    buktiName: '',
   });
 
   const isAdmin = currentUser?.role === 'admin';
@@ -356,6 +358,7 @@ export default function App() {
       return [
         { id: 'dashboard', label: 'Monitoring Iuran', icon: Home },
         { id: 'warga', label: 'Data Warga', icon: Users },
+        { id: 'kasgang', label: 'Kas Gang & Pengeluaran', icon: CreditCard },
         { id: 'laporan', label: 'Laporan & Export Excel', icon: FileText },
         { id: 'reminder', label: 'Reminder WhatsApp (Pengurus)', icon: MessageCircle },
       ];
@@ -795,25 +798,55 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
+  const handlePengeluaranBuktiChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 700 * 1024) {
+      showToast('Ukuran bukti dokumen maksimal 700 KB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setNewPengeluaran((prev) => ({
+        ...prev,
+        buktiUrl: reader.result,
+        buktiName: file.name,
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleAddPengeluaran = async (e) => {
     e.preventDefault();
     if (!newPengeluaran.keterangan || !newPengeluaran.nominal) return;
+    if (!newPengeluaran.buktiUrl) {
+      showToast('Bukti dokumen pengeluaran wajib diupload!', 'error');
+      return;
+    }
     const item = {
       id: `p-${Date.now()}`,
       tanggal: newPengeluaran.tanggal,
       keterangan: newPengeluaran.keterangan,
       nominal: Number(newPengeluaran.nominal),
       periode: selectedPeriode,
+      buktiUrl: newPengeluaran.buktiUrl,
+      buktiName: newPengeluaran.buktiName,
     };
     setPengeluaranList((prev) => [item, ...prev]);
     try {
       await setDoc(doc(db, 'pengeluaran', item.id), item);
-      showToast('Pengeluaran kas gang berhasil dicatat.');
+      showToast('Pengeluaran kas gang beserta bukti dokumen berhasil dicatat.');
     } catch (err) {
       console.error('Gagal menyimpan pengeluaran:', err);
       showToast('Gagal menyimpan pengeluaran ke server.', 'error');
     }
-    setNewPengeluaran({ tanggal: '2026-12-26', keterangan: '', nominal: '' });
+    setNewPengeluaran({
+      tanggal: '2026-12-26',
+      keterangan: '',
+      nominal: '',
+      buktiUrl: '',
+      buktiName: '',
+    });
     setPengeluaranModal(false);
   };
 
@@ -1463,68 +1496,99 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="bg-emerald-50 rounded-2xl border border-emerald-200 shadow-sm p-5">
-                  <p className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">
-                    Total Harus Ditransfer ke Bendahara RT
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                  <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+                    Total Transfer ke Bendahara RT
                   </p>
-                  <p className="text-2xl font-bold text-emerald-900 mt-1">
+                  <p className="text-2xl font-bold text-emerald-700 mt-1">
                     {formatRp(laporanBulanan.totalTransferRT)}
                   </p>
-                  <div className="grid grid-cols-2 gap-2 mt-3 text-xs text-emerald-900">
-                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
-                      <span>Sampah</span>
-                      <span className="font-semibold">{formatRp(laporanBulanan.totalSampah)}</span>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 text-xs text-slate-600">
+                    <div className="flex justify-between">
+                      <span>Sampah:</span>
+                      <span className="font-semibold text-slate-800">{formatRp(laporanBulanan.totalSampah)}</span>
                     </div>
-                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
-                      <span>Keamanan</span>
-                      <span className="font-semibold">{formatRp(laporanBulanan.totalKeamanan)}</span>
+                    <div className="flex justify-between">
+                      <span>Keamanan:</span>
+                      <span className="font-semibold text-slate-800">{formatRp(laporanBulanan.totalKeamanan)}</span>
                     </div>
-                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
-                      <span>Kas RT</span>
-                      <span className="font-semibold">{formatRp(laporanBulanan.totalKasRT)}</span>
+                    <div className="flex justify-between">
+                      <span>Kas RT:</span>
+                      <span className="font-semibold text-slate-800">{formatRp(laporanBulanan.totalKasRT)}</span>
                     </div>
-                    <div className="bg-white/70 rounded-lg px-2.5 py-1.5 flex justify-between">
-                      <span>Rukem</span>
-                      <span className="font-semibold">{formatRp(laporanBulanan.totalRukem)}</span>
+                    <div className="flex justify-between">
+                      <span>Rukem:</span>
+                      <span className="font-semibold text-slate-800">{formatRp(laporanBulanan.totalRukem)}</span>
                     </div>
                   </div>
                 </div>
               </div>
+            </div>
+          )}
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          {/* WARGA & ADMIN: KAS GANG & PENGELUARAN */}
+          {activeMenu === 'kasgang' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs text-slate-500">Saldo Kas Gang Saat Ini</p>
+                  <p className="text-2xl font-bold text-emerald-700 mt-1">{formatRp(saldoKasGang.saldo)}</p>
+                  <p className="text-xs text-slate-500 mt-2">
+                    Rekening: {REKENING_BENDAHARA.bank} {REKENING_BENDAHARA.nomor} — a.n. {REKENING_BENDAHARA.atasNama}
+                  </p>
+                </div>
+                {isAdmin && (
+                  <button
+                    onClick={() => setPengeluaranModal(true)}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" /> Catat Pengeluaran
+                  </button>
+                )}
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-slate-800 text-xs">
+                  Daftar Pengeluaran Kas Gang
+                </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <th className="py-3 px-4 font-semibold">No</th>
-                        <th className="py-3 px-4 font-semibold">Warga</th>
-                        <th className="py-3 px-4 font-semibold">Rumah</th>
-                        <th className="py-3 px-4 font-semibold text-right">Sampah</th>
-                        <th className="py-3 px-4 font-semibold text-right">Keamanan</th>
-                        <th className="py-3 px-4 font-semibold text-right">Kas RT</th>
-                        <th className="py-3 px-4 font-semibold text-right">Rukem</th>
-                        <th className="py-3 px-4 font-semibold text-right">Kas Gang</th>
-                        <th className="py-3 px-4 font-semibold text-right">Total</th>
+                        <th className="py-3 px-5 font-semibold">Tanggal</th>
+                        <th className="py-3 px-5 font-semibold">Keterangan</th>
+                        <th className="py-3 px-5 font-semibold text-center">Bukti</th>
+                        <th className="py-3 px-5 font-semibold text-right">Nominal</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {laporanBulanan.rows.map((r) => (
-                        <tr key={r.no} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-4 text-slate-500">{r.no}</td>
-                          <td className="py-2.5 px-4 font-medium text-slate-800">{r.nama}</td>
-                          <td className="py-2.5 px-4 text-slate-600">{r.gang} {r.noRumah}</td>
-                          <td className="py-2.5 px-4 text-right">{formatRp(r.sampah)}</td>
-                          <td className="py-2.5 px-4 text-right">{formatRp(r.keamanan)}</td>
-                          <td className="py-2.5 px-4 text-right">{formatRp(r.kasRT)}</td>
-                          <td className="py-2.5 px-4 text-right">{formatRp(r.rukem)}</td>
-                          <td className="py-2.5 px-4 text-right text-slate-500">{formatRp(r.kasGang)}</td>
-                          <td className="py-2.5 px-4 text-right font-semibold text-emerald-700">{formatRp(r.total)}</td>
+                      {pengeluaranList.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-3 px-5 text-slate-500">{p.tanggal}</td>
+                          <td className="py-3 px-5 font-medium text-slate-800">{p.keterangan}</td>
+                          <td className="py-3 px-5 text-center">
+                            {p.buktiUrl ? (
+                              <button
+                                onClick={() =>
+                                  setPreviewBuktiModal({
+                                    url: p.buktiUrl,
+                                    title: `Bukti Pengeluaran - ${p.keterangan}`,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold"
+                              >
+                                Lihat Bukti
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-5 text-right font-semibold text-rose-600">- {formatRp(p.nominal)}</td>
                         </tr>
                       ))}
-                      {laporanBulanan.rows.length === 0 && (
+                      {pengeluaranList.length === 0 && (
                         <tr>
-                          <td colSpan={9} className="py-10 text-center text-slate-500">
-                            Belum ada pembayaran lunas untuk periode {formatPeriodeLabel(selectedPeriode)}.
+                          <td colSpan={4} className="py-8 text-center text-slate-500">
+                            Belum ada pengeluaran kas gang yang dicatat.
                           </td>
                         </tr>
                       )}
@@ -2169,6 +2233,23 @@ export default function App() {
                   onChange={(e) => setNewPengeluaran({ ...newPengeluaran, nominal: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200"
                 />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Upload Bukti Dokumen <span className="text-rose-500">*</span> (Maks. 700 KB)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  required
+                  onChange={handlePengeluaranBuktiChange}
+                  className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold hover:file:bg-emerald-100"
+                />
+                {newPengeluaran.buktiName && (
+                  <p className="text-[11px] text-emerald-700 mt-1">
+                    File dipilih: {newPengeluaran.buktiName}
+                  </p>
+                )}
               </div>
               <button
                 type="submit"
