@@ -59,6 +59,9 @@ const getTarifByHunian = (hunian) => {
 const PENGURUS_JABATAN = ['Ketua Gang', 'Bendahara Gang', 'Pengurus RT'];
 const isPengurusGratis = (jabatan) => PENGURUS_JABATAN.includes(jabatan);
 
+// Deteksi rumah gabungan (misal: "5 & 6", "5-6", atau "5, 6")
+const isRumahGabungan = (noRumah = '') => /[&,-]/.test(String(noRumah));
+
 const formatRp = (num) => 'Rp ' + (Number(num) || 0).toLocaleString('id-ID');
 
 const normalizeWa = (wa = '') => {
@@ -732,10 +735,14 @@ export default function App() {
                       required
                       value={registerForm.noRumah}
                       onChange={(e) => setRegisterForm({ ...registerForm, noRumah: e.target.value })}
+                      placeholder="Contoh: 5 atau 5 & 6"
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                     />
                   </div>
                 </div>
+                <p className="text-[11px] text-slate-500 -mt-2">
+                  Jika membeli 2 rumah dijadikan 1, tulis keduanya (contoh: <b>5 & 6</b>). Tarif tetap dihitung 1 rumah.
+                </p>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     No. WhatsApp <span className="text-red-500">*</span>
@@ -968,7 +975,8 @@ export default function App() {
                 </div>
                 <h1 className="text-2xl font-bold">{wargaSaatIni.nama}</h1>
                 <p className="text-sm text-emerald-50">
-                  Gang {wargaSaatIni.gang} No. {wargaSaatIni.noRumah} • {wargaSaatIni.statusRumah}
+                  Gang {wargaSaatIni.gang} No. {wargaSaatIni.noRumah}
+                  {isRumahGabungan(wargaSaatIni.noRumah) ? ' (2 Rumah Dijadikan 1)' : ''} • {wargaSaatIni.statusRumah}
                 </p>
               </div>
               <div className="bg-white/15 backdrop-blur rounded-2xl p-4 min-w-[210px]">
@@ -1210,6 +1218,11 @@ export default function App() {
                         <td className="p-3 font-medium text-slate-800">{w.nama}</td>
                         <td className="p-3">
                           {w.gang} No.{w.noRumah} ({w.statusRumah})
+                          {isRumahGabungan(w.noRumah) && (
+                            <span className="ml-1.5 inline-block bg-indigo-100 text-indigo-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                              2 Rumah → 1
+                            </span>
+                          )}
                         </td>
                         <td className="p-3">
                           <span
@@ -1316,6 +1329,11 @@ export default function App() {
                         <td className="p-3 font-medium text-slate-800">{t.namaWarga}</td>
                         <td className="p-3">
                           {t.gang} No.{t.noRumah}
+                          {isRumahGabungan(t.noRumah) && (
+                            <span className="ml-1.5 inline-block bg-indigo-100 text-indigo-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                              2→1
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 font-semibold">{formatRp(t.total)}</td>
                         <td className="p-3">
@@ -1632,10 +1650,14 @@ export default function App() {
                     required
                     value={registerForm.noRumah}
                     onChange={(e) => setRegisterForm({ ...registerForm, noRumah: e.target.value })}
+                    placeholder="Contoh: 5 atau 5 & 6"
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                   />
                 </div>
               </div>
+              <p className="text-[11px] text-slate-500 -mt-2">
+                Untuk 2 rumah dijadikan 1, tulis keduanya (contoh: <b>5 & 6</b>). Tarif tetap 1 tagihan.
+              </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   No. WhatsApp <span className="text-red-500">*</span>
@@ -1792,7 +1814,7 @@ export default function App() {
                   value={editWargaForm.noRumah || ''}
                   onChange={(e) => setEditWargaForm({ ...editWargaForm, noRumah: e.target.value })}
                   className="w-full px-3 py-2 border rounded-lg text-sm"
-                  placeholder="No. Rumah"
+                  placeholder="No. Rumah (cth: 5 & 6)"
                 />
               </div>
               <input
