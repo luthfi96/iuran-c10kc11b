@@ -89,9 +89,9 @@ const getJabatanBadgeClass = (jabatan) => {
 // Ganti 3 nilai di bawah dengan ID dari akun EmailJS Anda
 const EMAILJS_CONFIG = {
   serviceId: 'service_xp8mf8g',
-  templateRegisterId: 'TEMPLATE_ID_1_ANDA',
-  templateResetId: 'TEMPLATE_ID_2_ANDA',
-  publicKey: 'PUBLIC_KEY_ANDA'
+  templateRegisterId: 'template_yngytfu',
+  templateResetId: 'template_ayq12qj',
+  publicKey: 'hG8mfZA3rq5CuzLJk'
 };
 
 
