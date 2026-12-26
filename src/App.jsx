@@ -85,8 +85,62 @@ const getJabatanBadgeClass = (jabatan) => {
   }
 };
 
+// Konfigurasi EmailJS (Gratis di https://www.emailjs.com/)
+// Ganti 3 nilai di bawah dengan ID dari akun EmailJS Anda
+const EMAILJS_CONFIG = {
+  serviceId: 'YOUR_SERVICE_ID',
+  templateRegisterId: 'YOUR_REGISTER_TEMPLATE_ID',
+  templateResetId: 'YOUR_RESET_TEMPLATE_ID',
+  publicKey: 'YOUR_PUBLIC_KEY'
+};
+
+// Helper kirim email lewat REST API EmailJS (tanpa install package tambahan)
+const sendEmailViaEmailJS = async (templateId, templateParams) => {
+  if (
+    !EMAILJS_CONFIG.serviceId ||
+    EMAILJS_CONFIG.serviceId === 'YOUR_SERVICE_ID' ||
+    !EMAILJS_CONFIG.publicKey ||
+    EMAILJS_CONFIG.publicKey === 'YOUR_PUBLIC_KEY'
+  ) {
+    console.warn('EmailJS belum dikonfigurasi. Isi EMAILJS_CONFIG di App.jsx.');
+    return false;
+  }
+  try {
+    const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service_id: EMAILJS_CONFIG.serviceId,
+        template_id: templateId,
+        user_id: EMAILJS_CONFIG.publicKey,
+        template_params: templateParams
+      })
+    });
+    return res.ok;
+  } catch (err) {
+    console.error('Gagal mengirim email via EmailJS:', err);
+    return false;
+  }
+};
+
+const generateRandomPassword = (length = 8) => {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+};
+
 export default function App() {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('iuran_gcc2_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [activeMenu, setActiveMenu] = useState('dashboard');
   const [selectedPeriode, setSelectedPeriode] = useState('Desember 2026');
   const [wargaSortBy, setWargaSortBy] = useState('rumah'); // 'rumah' | 'nama'
@@ -110,6 +164,7 @@ export default function App() {
     nama: '',
     username: '',
     password: '',
+    email: '',
     gang: 'C10',
     noRumah: '',
     noWa: '',
@@ -119,6 +174,12 @@ export default function App() {
     hunian: 'Diisi',
     jabatan: 'Warga'
   });
+
+  // Lupa Password states
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStatus, setForgotStatus] = useState({ type: '', message: '' });
+  const [forgotLoading, setForgotLoading] = useState(false);
 
   const [detailWarga, setDetailWarga] = useState(null);
   const [editWargaForm, setEditWargaForm] = useState(null);
@@ -193,12 +254,16 @@ export default function App() {
     };
 
     if (PENGURUS_ACCOUNTS[uname] && pwd === '1234') {
-      setUser({
+      const adminUser = {
         role: 'superadmin',
         nama: PENGURUS_ACCOUNTS[uname].nama,
         jabatan: PENGURUS_ACCOUNTS[uname].jabatan,
         username: uname
-      });
+      };
+      setUser(adminUser);
+      try {
+        localStorage.setItem('iuran_gcc2_user', JSON.stringify(adminUser));
+      } catch {}
       setActiveMenu('dashboard');
       setLoginError('');
       return;
@@ -208,7 +273,11 @@ export default function App() {
       (w) => w.username?.toLowerCase() === uname && String(w.password) === String(pwd)
     );
     if (found) {
-      setUser({ role: 'warga', ...found });
+      const wargaUser = { role: 'warga', ...found };
+      setUser(wargaUser);
+      try {
+        localStorage.setItem('iuran_gcc2_user', JSON.stringify(wargaUser));
+      } catch {}
       setActiveMenu('dashboard');
       setLoginError('');
       return;
@@ -219,6 +288,9 @@ export default function App() {
 
   const handleLogout = () => {
     setUser(null);
+    try {
+      localStorage.removeItem('iuran_gcc2_user');
+    } catch {}
     setLoginForm({ username: '', password: '' });
     setLoginError('');
   };
@@ -268,6 +340,18 @@ export default function App() {
         });
       }
 
+      // Kirim email sambutan + username & password ke warga
+      if (registerForm.email) {
+        sendEmailViaEmailJS(EMAILJS_CONFIG.templateRegisterId, {
+          to_email: registerForm.email.trim(),
+          to_name: registerForm.nama,
+          username: unameCheck,
+          password: registerForm.password,
+          gang: registerForm.gang,
+          no_rumah: registerForm.noRumah
+        });
+      }
+
       setShowRegisterModal(false);
       setLoginError('');
       setRegisterError('');
@@ -275,6 +359,7 @@ export default function App() {
         nama: '',
         username: '',
         password: '',
+        email: '',
         gang: 'C10',
         noRumah: '',
         noWa: '',
@@ -286,6 +371,63 @@ export default function App() {
       });
     } catch (err) {
       console.error('Error daftar warga:', err);
+    }
+  };
+
+  // Handler Lupa Password (Auto-generate password baru + kirim ke email warga)
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    const targetEmail = forgotEmail.trim().toLowerCase();
+    if (!targetEmail) return;
+
+    setForgotLoading(true);
+    setForgotStatus({ type: '', message: '' });
+
+    try {
+      const found = wargaList.find(
+        (w) => String(w.email || '').trim().toLowerCase() === targetEmail
+      );
+
+      if (!found) {
+        setForgotStatus({
+          type: 'error',
+          message: 'Email tidak ditemukan di data warga terdaftar.'
+        });
+        setForgotLoading(false);
+        return;
+      }
+
+      const newPassword = generateRandomPassword(8);
+      await updateDoc(doc(db, 'warga', found.id), { password: newPassword });
+
+      const sent = await sendEmailViaEmailJS(EMAILJS_CONFIG.templateResetId, {
+        to_email: found.email,
+        to_name: found.nama,
+        username: found.username,
+        new_password: newPassword
+      });
+
+      if (sent) {
+        setForgotStatus({
+          type: 'success',
+          message: `Password baru berhasil dikirim ke ${found.email}. Silakan cek Inbox/Spam.`
+        });
+      } else {
+        setForgotStatus({
+          type: 'error',
+          message:
+            'Password sudah diperbarui di sistem, tetapi email gagal terkirim (pastikan EmailJS sudah dikonfigurasi).'
+        });
+      }
+      setForgotEmail('');
+    } catch (err) {
+      console.error('Error lupa password:', err);
+      setForgotStatus({
+        type: 'error',
+        message: 'Terjadi kesalahan saat mereset password. Coba lagi nanti.'
+      });
+    } finally {
+      setForgotLoading(false);
     }
   };
 
@@ -654,39 +796,34 @@ export default function App() {
     return copy;
   }, [wargaList, wargaSortBy, wargaSortDir]);
 
-  const wargaSaatIni = useMemo(
-    () => (user && !isAdmin ? wargaList.find((w) => w.id === user.id) || user : null),
-    [user, isAdmin, wargaList]
-  );
+  const wargaSaatIni = useMemo(() => {
+    if (!user || isAdmin) return null;
+    return wargaList.find((w) => w.id === user.id) || user;
+  }, [user, isAdmin, wargaList]);
 
-  const tagihanWargaSaatIni = useMemo(
-    () =>
-      wargaSaatIni && !isPengurusGratis(wargaSaatIni.jabatan)
-        ? tagihanList.filter(
-            (t) =>
-              t.wargaId === wargaSaatIni.id &&
-              !/^\d{4}-\d{2}$/.test(String(t.periode || '').trim()) &&
-              Boolean(t.status)
-          )
-        : [],
-    [tagihanList, wargaSaatIni]
-  );
+  const tagihanWargaSaatIni = useMemo(() => {
+    if (!wargaSaatIni || isPengurusGratis(wargaSaatIni.jabatan)) return [];
+    const houseKey = `${wargaSaatIni.gang}-${String(wargaSaatIni.noRumah || '').trim().toUpperCase()}`;
+    return tagihanList.filter(
+      (t) => t.wargaId === wargaSaatIni.id || t.houseKey === houseKey
+    );
+  }, [tagihanList, wargaSaatIni]);
 
   // Halaman Login
   if (!user) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-teal-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-emerald-100 p-8 space-y-6">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-100 p-8 space-y-6">
           <div className="text-center space-y-2">
-            <div className="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-200">
               <Home className="w-7 h-7" />
             </div>
             <h1 className="text-2xl font-bold text-slate-800">Iuran Warga GCC 2 Blok C</h1>
-            <p className="text-sm text-slate-500">Gang C10 & C11 — Portal Transparansi Iuran</p>
+            <p className="text-sm text-slate-500">Gang C10 &amp; C11 — Portal Transparansi</p>
           </div>
 
           {loginError && (
-            <div className="bg-red-50 text-red-600 text-sm px-4 py-2.5 rounded-xl border border-red-100">
+            <div className="bg-red-50 text-red-600 text-xs px-3 py-2 rounded-xl border border-red-100">
               {loginError}
             </div>
           )}
@@ -700,7 +837,7 @@ export default function App() {
                 value={loginForm.username}
                 onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
                 placeholder="Masukkan username warga"
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
+                className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
             <div>
@@ -711,18 +848,31 @@ export default function App() {
                 value={loginForm.password}
                 onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
                 placeholder="Masukkan password"
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
+                className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
             <button
               type="submit"
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl transition"
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm transition shadow-sm"
             >
               Masuk
             </button>
           </form>
 
-          <div className="text-center pt-2 border-t border-slate-100">
+          <div className="text-center pt-2 border-t border-slate-100 space-y-2">
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotStatus({ type: '', message: '' });
+                  setForgotEmail('');
+                  setShowForgotModal(true);
+                }}
+                className="text-xs font-medium text-slate-500 hover:text-emerald-700 hover:underline"
+              >
+                Lupa Password?
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -736,6 +886,65 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Modal Lupa Password */}
+        {showForgotModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-white w-full max-w-sm rounded-2xl p-6 space-y-4">
+              <div className="flex justify-between items-center">
+                <h2 className="font-bold text-lg text-slate-800">Lupa Password</h2>
+                <button type="button" onClick={() => setShowForgotModal(false)}>
+                  <X className="w-5 h-5 text-slate-400" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-500">
+                Masukkan email yang Anda gunakan saat mendaftar. Sistem akan membuatkan password baru dan mengirimkannya ke email Anda.
+              </p>
+              {forgotStatus.message && (
+                <div
+                  className={`text-xs px-3 py-2 rounded-lg border ${
+                    forgotStatus.type === 'success'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-red-50 text-red-600 border-red-100'
+                  }`}
+                >
+                  {forgotStatus.message}
+                </div>
+              )}
+              <form onSubmit={handleForgotPassword} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Email Terdaftar <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    required
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="contoh@gmail.com"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotModal(false)}
+                    className="px-4 py-2 rounded-lg text-sm border border-slate-200"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="px-4 py-2 rounded-lg text-sm bg-emerald-600 text-white font-semibold disabled:opacity-60"
+                  >
+                    {forgotLoading ? 'Mengirim...' : 'Kirim Password Baru'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* Modal Daftar Warga Baru (dari Halaman Login) */}
         {showRegisterModal && (
@@ -789,67 +998,16 @@ export default function App() {
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Gang</label>
-                    <select
-                      value={registerForm.gang}
-                      onChange={(e) => setRegisterForm({ ...registerForm, gang: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                    >
-                      <option value="C10">C10</option>
-                      <option value="C11">C11</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      No. Rumah <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      required
-                      value={registerForm.noRumah}
-                      onChange={(e) => setRegisterForm({ ...registerForm, noRumah: e.target.value })}
-                      placeholder="Contoh: 5 atau 5 & 6"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                    />
-                  </div>
-                </div>
-                <p className="text-[11px] text-slate-500 -mt-2">
-                  Jika membeli 2 rumah dijadikan 1, tulis keduanya (contoh: <b>5 & 6</b>). Tarif tetap dihitung 1 rumah.
-                </p>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    No. WhatsApp <span className="text-red-500">*</span>
+                    Email <span className="text-red-500">*</span>
                   </label>
                   <input
                     required
-                    value={registerForm.noWa}
-                    onChange={(e) => setRegisterForm({ ...registerForm, noWa: e.target.value })}
-                    placeholder="08xxxxxxxxxx"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Alamat Sesuai KTP <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    required
-                    rows={2}
-                    value={registerForm.alamatKtp}
-                    onChange={(e) => setRegisterForm({ ...registerForm, alamatKtp: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Alamat Domisili Sekarang <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    required
-                    rows={2}
-                    value={registerForm.alamatDomisili}
-                    onChange={(e) => setRegisterForm({ ...registerForm, alamatDomisili: e.target.value })}
+                    type="email"
+                    value={registerForm.email}
+                    onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
+                    placeholder="contoh@gmail.com (untuk info akun & lupa password)"
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                   />
                 </div>
@@ -1736,67 +1894,16 @@ export default function App() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Gang</label>
-                  <select
-                    value={registerForm.gang}
-                    onChange={(e) => setRegisterForm({ ...registerForm, gang: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                  >
-                    <option value="C10">C10</option>
-                    <option value="C11">C11</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    No. Rumah <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    required
-                    value={registerForm.noRumah}
-                    onChange={(e) => setRegisterForm({ ...registerForm, noRumah: e.target.value })}
-                    placeholder="Contoh: 5 atau 5 & 6"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                  />
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 -mt-2">
-                Untuk 2 rumah dijadikan 1, tulis keduanya (contoh: <b>5 & 6</b>). Tarif tetap 1 tagihan.
-              </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  No. WhatsApp <span className="text-red-500">*</span>
+                  Email <span className="text-red-500">*</span>
                 </label>
                 <input
                   required
-                  value={registerForm.noWa}
-                  onChange={(e) => setRegisterForm({ ...registerForm, noWa: e.target.value })}
-                  placeholder="08xxxxxxxxxx"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Alamat Sesuai KTP <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={registerForm.alamatKtp}
-                  onChange={(e) => setRegisterForm({ ...registerForm, alamatKtp: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Alamat Domisili Sekarang <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={registerForm.alamatDomisili}
-                  onChange={(e) => setRegisterForm({ ...registerForm, alamatDomisili: e.target.value })}
+                  type="email"
+                  value={registerForm.email}
+                  onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
+                  placeholder="contoh@gmail.com"
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 />
               </div>
@@ -1869,6 +1976,7 @@ export default function App() {
               <p><b>Nama:</b> {detailWarga.nama}</p>
               <p><b>Username:</b> {detailWarga.username || '-'}</p>
               <p><b>Password:</b> <span className="font-mono bg-slate-100 px-2 py-0.5 rounded">{detailWarga.password || '-'}</span></p>
+              <p><b>Email:</b> {detailWarga.email || '-'}</p>
               <p><b>Rumah:</b> {detailWarga.gang} No.{detailWarga.noRumah} ({detailWarga.statusRumah})</p>
               <p><b>No. WA:</b> {detailWarga.noWa}</p>
               <p><b>Alamat KTP:</b> {detailWarga.alamatKtp || '-'}</p>
@@ -1984,13 +2092,13 @@ export default function App() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Alamat Sesuai KTP
+                  Email
                 </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={editWargaForm.alamatKtp || ''}
-                  onChange={(e) => setEditWargaForm({ ...editWargaForm, alamatKtp: e.target.value })}
+                <input
+                  type="email"
+                  value={editWargaForm.email || ''}
+                  onChange={(e) => setEditWargaForm({ ...editWargaForm, email: e.target.value })}
+                  placeholder="contoh@gmail.com"
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 />
               </div>
