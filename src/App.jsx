@@ -88,11 +88,12 @@ const getJabatanBadgeClass = (jabatan) => {
 // Konfigurasi EmailJS (Gratis di https://www.emailjs.com/)
 // Ganti 3 nilai di bawah dengan ID dari akun EmailJS Anda
 const EMAILJS_CONFIG = {
-  serviceId: 'YOUR_SERVICE_ID',
-  templateRegisterId: 'YOUR_REGISTER_TEMPLATE_ID',
-  templateResetId: 'YOUR_RESET_TEMPLATE_ID',
-  publicKey: 'YOUR_PUBLIC_KEY'
+  serviceId: 'service_xp8mf8g',
+  templateRegisterId: 'TEMPLATE_ID_1_ANDA',
+  templateResetId: 'TEMPLATE_ID_2_ANDA',
+  publicKey: 'PUBLIC_KEY_ANDA'
 };
+
 
 // Helper kirim email lewat REST API EmailJS (tanpa install package tambahan)
 const sendEmailViaEmailJS = async (templateId, templateParams) => {
