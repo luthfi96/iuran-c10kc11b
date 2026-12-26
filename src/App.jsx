@@ -56,6 +56,9 @@ const getTarifByHunian = (hunian) => {
   return { keamanan: 40000, sampah: 25000, kasRt: 5000, kasGang: 5000, rukem: 5000, total: 80000 };
 };
 
+const PENGURUS_JABATAN = ['Ketua Gang', 'Bendahara Gang', 'Pengurus RT'];
+const isPengurusGratis = (jabatan) => PENGURUS_JABATAN.includes(jabatan);
+
 const formatRp = (num) => 'Rp ' + (Number(num) || 0).toLocaleString('id-ID');
 
 const normalizeWa = (wa = '') => {
@@ -242,8 +245,9 @@ export default function App() {
       const existingHouseTagihan = tagihanList.find(
         (t) => t.houseKey === houseKey && t.periode === selectedPeriode
       );
+      const assignedJabatan = isAdmin ? registerForm.jabatan : 'Warga';
 
-      if (!existingHouseTagihan) {
+      if (!existingHouseTagihan && !isPengurusGratis(assignedJabatan)) {
         const tarif = getTarifByHunian(registerForm.hunian);
         await addDoc(collection(db, 'tagihan'), {
           wargaId: docRef.id,
@@ -291,15 +295,22 @@ export default function App() {
 
       const tarif = getTarifByHunian(data.hunian);
       const relatedTagihan = tagihanList.filter((t) => t.wargaId === id);
-      for (const t of relatedTagihan) {
-        await updateDoc(doc(db, 'tagihan', t.id), {
-          houseKey: newHouseKey,
-          namaWarga: data.nama,
-          gang: data.gang,
-          noRumah: data.noRumah,
-          hunian: data.hunian,
-          ...tarif
-        });
+      if (isPengurusGratis(data.jabatan)) {
+        // Pengurus gratis iuran: hapus tagihan jika sebelumnya sempat dibuat
+        for (const t of relatedTagihan) {
+          await deleteDoc(doc(db, 'tagihan', t.id));
+        }
+      } else {
+        for (const t of relatedTagihan) {
+          await updateDoc(doc(db, 'tagihan', t.id), {
+            houseKey: newHouseKey,
+            namaWarga: data.nama,
+            gang: data.gang,
+            noRumah: data.noRumah,
+            hunian: data.hunian,
+            ...tarif
+          });
+        }
       }
       setEditWargaForm(null);
     } catch (err) {
@@ -528,15 +539,24 @@ export default function App() {
   };
 
   const handleCopyRekening = () => {
-    navigator.clipboard?.writeText(REKENING_INFO.nomor);
-    setCopiedRek(true);
-    setTimeout(() => setCopiedRek(false), 1800);
+    try {
+      navigator.clipboard?.writeText(REKENING_INFO.nomor);
+      setCopiedRek(true);
+      setTimeout(() => setCopiedRek(false), 2000);
+    } catch (err) {
+      console.error('Gagal menyalin rekening:', err);
+    }
   };
 
-  // Statistik
+  // Statistik (Pengurus: Ketua Gang, Bendahara Gang, Pengurus RT tidak ditampilkan di tagihan)
   const tagihanPeriode = useMemo(
-    () => tagihanList.filter((t) => t.periode === selectedPeriode),
-    [tagihanList, selectedPeriode]
+    () =>
+      tagihanList.filter((t) => {
+        if (t.periode !== selectedPeriode) return false;
+        const w = wargaList.find((item) => item.id === t.wargaId);
+        return !w || !isPengurusGratis(w.jabatan);
+      }),
+    [tagihanList, selectedPeriode, wargaList]
   );
 
   const lunasPeriode = useMemo(
@@ -564,7 +584,7 @@ export default function App() {
 
   const tagihanWargaSaatIni = useMemo(
     () =>
-      wargaSaatIni
+      wargaSaatIni && !isPengurusGratis(wargaSaatIni.jabatan)
         ? tagihanList.filter(
             (t) =>
               t.wargaId === wargaSaatIni.id &&
@@ -969,21 +989,30 @@ export default function App() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
                 <h2 className="font-bold text-slate-800">Rincian Tarif Iuran Anda</h2>
-                {(() => {
-                  const t = getTarifByHunian(wargaSaatIni.hunian);
-                  return (
-                    <div className="space-y-1.5 text-sm">
-                      <div className="flex justify-between"><span>Keamanan</span><span>{formatRp(t.keamanan)}</span></div>
-                      <div className="flex justify-between"><span>Sampah</span><span>{formatRp(t.sampah)}</span></div>
-                      <div className="flex justify-between"><span>Kas RT</span><span>{formatRp(t.kasRt)}</span></div>
-                      <div className="flex justify-between"><span>Kas Gang</span><span>{formatRp(t.kasGang)}</span></div>
-                      <div className="flex justify-between"><span>Rukem</span><span>{formatRp(t.rukem)}</span></div>
-                      <div className="flex justify-between font-bold text-emerald-700 pt-2 border-t">
-                        <span>Total / Bulan</span><span>{formatRp(t.total)}</span>
+                {isPengurusGratis(wargaSaatIni.jabatan) ? (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800">
+                    <p className="font-bold">Bebas Iuran (Gratis RT)</p>
+                    <p className="text-xs text-emerald-700 mt-1">
+                      Akun Anda terdaftar sebagai <b>{wargaSaatIni.jabatan}</b>, sehingga dibebaskan dari iuran bulanan.
+                    </p>
+                  </div>
+                ) : (
+                  (() => {
+                    const t = getTarifByHunian(wargaSaatIni.hunian);
+                    return (
+                      <div className="space-y-1.5 text-sm">
+                        <div className="flex justify-between"><span>Keamanan</span><span>{formatRp(t.keamanan)}</span></div>
+                        <div className="flex justify-between"><span>Sampah</span><span>{formatRp(t.sampah)}</span></div>
+                        <div className="flex justify-between"><span>Kas RT</span><span>{formatRp(t.kasRt)}</span></div>
+                        <div className="flex justify-between"><span>Kas Gang</span><span>{formatRp(t.kasGang)}</span></div>
+                        <div className="flex justify-between"><span>Rukem</span><span>{formatRp(t.rukem)}</span></div>
+                        <div className="flex justify-between font-bold text-emerald-700 pt-2 border-t">
+                          <span>Total / Bulan</span><span>{formatRp(t.total)}</span>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })()}
+                    );
+                  })()
+                )}
               </div>
 
               <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
@@ -1863,11 +1892,13 @@ export default function App() {
                 className="w-full px-3 py-2 border rounded-lg text-sm"
               >
                 <option value="">Pilih Warga</option>
-                {wargaList.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.nama} ({w.gang} No.{w.noRumah})
-                  </option>
-                ))}
+                {wargaList
+                  .filter((w) => !isPengurusGratis(w.jabatan))
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.nama} ({w.gang} No.{w.noRumah})
+                    </option>
+                  ))}
               </select>
               <select
                 value={tagihanForm.periode}
