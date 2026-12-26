@@ -89,6 +89,8 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [activeMenu, setActiveMenu] = useState('dashboard');
   const [selectedPeriode, setSelectedPeriode] = useState('Desember 2026');
+  const [wargaSortBy, setWargaSortBy] = useState('rumah'); // 'rumah' | 'nama'
+  const [wargaSortDir, setWargaSortDir] = useState('asc'); // 'asc' | 'desc'
 
   // Data Firestore
   const [wargaList, setWargaList] = useState([]);
@@ -541,6 +543,51 @@ export default function App() {
     }
   };
 
+  // Export Data Warga ke Excel (.xlsx) mengikuti urutan sort aktif
+  const handleExportWargaExcel = async () => {
+    try {
+      if (!window.XLSX) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
+          script.onload = resolve;
+          script.onerror = reject;
+          document.body.appendChild(script);
+        });
+      }
+      const rows = sortedWargaList.map((w, idx) => ({
+        No: idx + 1,
+        Nama: w.nama || '',
+        Username: w.username || '',
+        Gang: w.gang || '',
+        'No. Rumah': w.noRumah || '',
+        'Status Rumah': w.statusRumah || '',
+        Hunian: w.hunian === 'Kosong' ? 'Kosong' : 'Dihuni',
+        Jabatan: w.jabatan || 'Warga',
+        'No. WA': w.noWa || '',
+        'Alamat KTP': w.alamatKtp || '',
+        'Alamat Domisili': w.alamatDomisili || '',
+        'Foto KK': w.fotoKk ? 'Sudah Diunggah' : 'Belum Diunggah',
+        'Foto KTP': w.fotoKtp ? 'Sudah Diunggah' : 'Belum Diunggah'
+      }));
+      const ws = window.XLSX.utils.json_to_sheet(rows);
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Data Warga');
+      window.XLSX.writeFile(wb, `Data-Warga-GCC2-BlokC.xlsx`);
+    } catch (err) {
+      console.error('Error export data warga excel:', err);
+    }
+  };
+
+  const handleToggleWargaSort = (field) => {
+    if (wargaSortBy === field) {
+      setWargaSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setWargaSortBy(field);
+      setWargaSortDir('asc');
+    }
+  };
+
   const handleCopyRekening = () => {
     try {
       navigator.clipboard?.writeText(REKENING_INFO.nomor);
@@ -579,6 +626,33 @@ export default function App() {
     .reduce((s, t) => s + (Number(t.kasGang) || 0), 0);
   const totalPengeluaran = pengeluaranList.reduce((s, p) => s + (Number(p.nominal) || 0), 0);
   const saldoKasGang = saldoAwalKasGang + totalKasGangMasuk - totalPengeluaran;
+
+  // Sorting Data Warga berdasarkan No. Rumah atau Nama
+  const sortedWargaList = useMemo(() => {
+    const extractFirstNum = (val = '') => {
+      const m = String(val).match(/\d+/);
+      return m ? parseInt(m[0], 10) : 999999;
+    };
+    const copy = [...wargaList];
+    copy.sort((a, b) => {
+      let cmp = 0;
+      if (wargaSortBy === 'nama') {
+        cmp = String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' });
+      } else {
+        const gangCmp = String(a.gang || '').localeCompare(String(b.gang || ''), 'id');
+        if (gangCmp !== 0) {
+          cmp = gangCmp;
+        } else {
+          const numDiff = extractFirstNum(a.noRumah) - extractFirstNum(b.noRumah);
+          cmp = numDiff !== 0
+            ? numDiff
+            : String(a.noRumah || '').localeCompare(String(b.noRumah || ''), 'id');
+        }
+      }
+      return wargaSortDir === 'asc' ? cmp : -cmp;
+    });
+    return copy;
+  }, [wargaList, wargaSortBy, wargaSortDir]);
 
   const wargaSaatIni = useMemo(
     () => (user && !isAdmin ? wargaList.find((w) => w.id === user.id) || user : null),
@@ -1182,23 +1256,55 @@ export default function App() {
                   Total: {wargaList.length} warga ({totalDihuni} Dihuni • {totalKosong} Kosong)
                 </p>
               </div>
-              <button
-                onClick={() => {
-                  setRegisterError('');
-                  setShowRegisterModal(true);
-                }}
-                className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
-              >
-                <Plus className="w-4 h-4" /> Tambah Warga
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={`${wargaSortBy}-${wargaSortDir}`}
+                  onChange={(e) => {
+                    const [by, dir] = e.target.value.split('-');
+                    setWargaSortBy(by);
+                    setWargaSortDir(dir);
+                  }}
+                  className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+                >
+                  <option value="rumah-asc">Urut: No. Rumah (Terkecil)</option>
+                  <option value="rumah-desc">Urut: No. Rumah (Terbesar)</option>
+                  <option value="nama-asc">Urut: Nama (A - Z)</option>
+                  <option value="nama-desc">Urut: Nama (Z - A)</option>
+                </select>
+                <button
+                  onClick={handleExportWargaExcel}
+                  className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Export Excel
+                </button>
+                <button
+                  onClick={() => {
+                    setRegisterError('');
+                    setShowRegisterModal(true);
+                  }}
+                  className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold"
+                >
+                  <Plus className="w-4 h-4" /> Tambah Warga
+                </button>
+              </div>
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-slate-500 border-b bg-slate-50">
-                    <th className="p-3">Nama</th>
-                    <th className="p-3">Rumah</th>
+                    <th
+                      onClick={() => handleToggleWargaSort('nama')}
+                      className="p-3 cursor-pointer select-none hover:text-emerald-700"
+                    >
+                      Nama {wargaSortBy === 'nama' ? (wargaSortDir === 'asc' ? '▲' : '▼') : '↕'}
+                    </th>
+                    <th
+                      onClick={() => handleToggleWargaSort('rumah')}
+                      className="p-3 cursor-pointer select-none hover:text-emerald-700"
+                    >
+                      Rumah {wargaSortBy === 'rumah' ? (wargaSortDir === 'asc' ? '▲' : '▼') : '↕'}
+                    </th>
                     <th className="p-3">Hunian</th>
                     <th className="p-3">Jabatan</th>
                     <th className="p-3">No. WA</th>
@@ -1206,14 +1312,14 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody>
-                  {wargaList.length === 0 ? (
+                  {sortedWargaList.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-6 text-center text-slate-500">
                         Belum ada data warga terdaftar.
                       </td>
                     </tr>
                   ) : (
-                    wargaList.map((w) => (
+                    sortedWargaList.map((w) => (
                       <tr key={w.id} className="border-b last:border-0 hover:bg-slate-50/70">
                         <td className="p-3 font-medium text-slate-800">{w.nama}</td>
                         <td className="p-3">
