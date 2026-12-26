@@ -52,7 +52,7 @@ const db = getFirestore(firebaseApp);
 // ============================================================================
 const REKENING_BENDAHARA = {
   bank: 'BCA',
-  nomor: '1234567890',
+  nomor: '7035432124  ',
   atasNama: 'FIKI NURRACHMAN',
   keterangan: 'Transfer iuran bulanan GCC 2 Blok C (Gang C10 & C11)',
 };
